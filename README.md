@@ -114,3 +114,7 @@ the SD card.
 You may make and sell games. Include the copyright and permission notice
 when distributing the SDK or substantial portions of it, including the bundled
 runtime. You choose the terms for your own original game code and assets.
+
+## Credits
+
+Developed by Kalidomra with assistance from OpenAI Codex.

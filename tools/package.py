@@ -10,7 +10,7 @@ FILES = (
     "LICENSE", "native.py", "starter.c", "docs/API.md", "NATIVE.md",
     "include/evo_api.h", "include/evo_esp.h", "include/evo_lcd.h", "runtime/evo.ld",
     ".gitattributes", ".gitignore", ".vscode/tasks.json", "Build Examples.bat", "Create Project.bat",
-    "README.md", "evo.py", "docs/GUIDE.md",
+    "README.md", "AGENTS.md", "evo.py", "docs/GUIDE.md",
     "docs/TESTING.md", "docs/examples.svg",
     "include/evo.h", "runtime/evo.c", "runtime/start.c", "runtime/memory.c",
     "tools/__init__.py", "tools/checks.py", "tools/preview.c", "tools/preview.py",
