@@ -1,0 +1,14 @@
+/build/
+/projects/
+/dist/
+/SD/
+__pycache__/
+*.pyc
+*.elf
+*.map
+*.so
+*.dll
+*.dylib
+*.evo
+.DS_Store
+Thumbs.db

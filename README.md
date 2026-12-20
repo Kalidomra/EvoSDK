@@ -1,2 +1,97 @@
-# EvoSDK
-Build native C games for the EvoSD cartridge on ColecoVision and Coleco ADAM.
+# Evo SDK
+
+Write a game in C for the **EvoSD cartridge** on ColecoVision and Coleco ADAM.
+Your game runs on the cartridge's Arm processor. The firmware handles video,
+sound, controllers and storage. Games use the native `.evo` format and require
+no signing key, firmware build or Z80 code.
+
+![Text and sprites from three desktop previews](docs/examples.svg)
+
+**Development build · Evo API v2 · MIT**
+
+[First game](docs/GUIDE.md) · [API reference](docs/API.md) · [Test checklist](docs/TESTING.md) · [License](LICENSE)
+
+## Bring your own engine
+
+The [direct I/O build](NATIVE.md) lets you own startup, timing, display,
+input, sound and file handling. The same SDK includes optional game helpers,
+examples and a desktop preview.
+
+```sh
+python native.py build/Starter.evo -- -std=c11 -Os starter.c
+```
+
+Replace `starter.c` with your entry point, source files and libraries.
+The driver links only the application and its selected toolchain libraries.
+
+## Play the examples
+
+`EvoSDK.zip` includes a ready-to-copy `SD` folder. Merge its `Evo Games`
+folder into the root of the SD card. Keep each game in its own folder.
+Select the `.evo` file in the EvoSD browser on firmware with Evo API v2.
+You can also rebuild the examples from the included source.
+
+| Example | How to play | What to look at in the code |
+| --- | --- | --- |
+| [HelloEvo](examples/HelloEvo/main.c) | Move left or right. Press Fire to play a note. | Held input, button presses, text and a counter |
+| [Star Catch](examples/StarCatch/main.c) | Press Fire. Move the net to catch falling stars. Three misses end the round. | Pixel art, collision, difficulty and `best.dat` |
+| [Glow Grid](examples/GlowGrid/main.c) | Tap directions to choose a bulb. Fire toggles it and its neighbors. Turn them all off. | Six puzzles, bit masks and sprite priority |
+
+Use controller 1. **Fire** is the left button. **Arm** is the right button
+and returns to the browser in every example.
+
+## Make your first game
+
+1. Extract the entire SDK to a writable folder.
+2. Install [Python 3.9 or newer](https://www.python.org/downloads/) and the
+   [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
+   for your computer. Choose the **arm-none-eabi** bare-metal target.
+   Add the toolchain's `bin` directory to PATH and open a new terminal.
+3. From the folder containing `evo.py`, run the following commands. Use
+   `python3` on macOS or Linux if needed. There are no pip dependencies.
+
+```sh
+python evo.py doctor
+python evo.py new MyGame
+python evo.py build MyGame
+```
+
+4. Copy `build/MyGame/MyGame.evo` to `/Evo Games/MyGame/MyGame.evo` on
+   the SD card. Launch it. You should see a movable **< EVO >** marker.
+5. Change the greeting in `projects/MyGame/main.c`, save and build again.
+   Copy the new file to the card. Keep the project folder when updating the SDK.
+
+On Windows, `Create Project.bat` creates a project and `Build Examples.bat`
+compiles the examples. In VS Code, open the SDK root and use **Ctrl+Shift+B**,
+then enter the project name or `all`.
+
+## Try a game on your computer
+
+The optional preview needs **desktop GCC or Clang** and Python with Tk.
+Run only trusted game source. Preview compiles native code and runs it
+directly on your computer. The EvoSD sandbox applies on the cartridge.
+
+```sh
+python evo.py preview StarCatch
+python evo.py preview MyGame
+python evo.py test
+```
+
+Use the arrow keys, Space for Fire and Escape to close. The preview shows
+text and sprites. The footer flashes for sound. See [preview limits](docs/TESTING.md)
+before using advanced firmware calls.
+
+## Build all examples
+
+```sh
+python evo.py build all
+```
+
+Each output is in `build/<name>/<name>.evo`. The `.elf` beside it is for
+inspection on your computer. Only the `.evo` and your own game assets go on
+the SD card.
+
+**Distribution** — The SDK and examples use the [MIT License](LICENSE).
+You may make and sell games. Include the copyright and permission notice
+when distributing the SDK or substantial portions of it, including the bundled
+runtime. You choose the terms for your own original game code and assets.

@@ -1,0 +1,17 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build Evo game",
+            "type": "process",
+            "command": "python3",
+            "windows": { "command": "python" },
+            "args": ["evo.py", "build", "${input:game}"],
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": ["$gcc"]
+        }
+    ],
+    "inputs": [
+        { "id": "game", "type": "promptString", "description": "Project name or all", "default": "HelloEvo" }
+    ]
+}
