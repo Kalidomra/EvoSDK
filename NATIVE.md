@@ -6,6 +6,11 @@ sound engine and dependencies. The firmware passes a pointer to the
 when to poll input, send video, write sound and access files. The cartridge
 runs the code unprivileged. Hardware access goes through firmware services.
 
+Use `api->lcd_is_enabled()` and the other [cartridge LCD calls](docs/API.md#cartridge-lcd)
+directly. Include [evo_lcd.h](include/evo_lcd.h) for pixel, bitmap, row and
+framebuffer helpers. Pass your `api` pointer as the first argument. These
+functions need no helper runtime, game loop or TV display initialization.
+
 [API reference](docs/API.md) · [Minimal C program](starter.c) · [Linker script](runtime/evo.ld) · [MIT license](LICENSE)
 
 ## Try the interface

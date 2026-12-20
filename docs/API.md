@@ -144,11 +144,7 @@ On API v2 the published `EVO_API_FLAG_ADDRESSED_TILES` and
 two capabilities. Prefer the regular video records for portable applications.
 Check the HTTPS callback as well as its flag before calling it.
 
-If `EVO_API_FLAG_LCD_STRIPE` is set and `lcd_is_enabled()` returns true,
-`lcd_write_stripe(y, pixels)` draws eight consecutive full-width LCD rows
-starting at `y` (0 through 232). Provide `EVO_LCD_STRIPE_BYTES` (5120) bytes
-of big-endian RGB565 in row order. The call consumes the buffer before
-returning.
+For pixel output independent of the TV, see [Cartridge LCD](API.md#cartridge-lcd).
 
 ### Expansion ports
 
@@ -341,13 +337,105 @@ Internal flash has finite erase endurance. Apps should query the slot and skip
 installation when its hash is already correct. Firmware also limits attempts
 per launch. Keep the authoritative copy of user data elsewhere.
 
-## LCD and immediate I/O
+## Cartridge LCD
 
-The optional LCD calls are `lcd_is_enabled()`, `lcd_fill_screen(color)`,
-`lcd_fill_rect(x0, y0, x1, y1, color)`, and
-`lcd_draw_string(x, y, str, color, bg, size)`. Coordinates use a 320x240
-landscape RGB565 surface (`x0 <= x1 < 320`, `y0 <= y1 < 240`, `size` 1-4, max
-255-char string). Apps must tolerate LCD output being disabled.
+The cartridge has a separate **320 × 240** landscape drawing surface.
+Games can set every pixel. The origin is the upper left. X increases
+to the right and Y increases downward. LCD writes take effect directly,
+independent of the TV, VDP stream and `commit_frame`. Check availability
+before drawing and keep gameplay usable when the user disables the LCD.
+Firmware owns panel setup, power, backlight and the SPI bus. The API has
+no pixel readback or atomic page flip.
+
+### Basic drawing
+
+These are the five function pointers in [EvoAPI_t](../include/evo_api.h).
+Call them through `api->` in your own entry point or `evo->` in a helper game.
+
+| Callback | Behavior |
+| --- | --- |
+| `lcd_is_enabled()` | Returns whether the game can use the display. |
+| `lcd_fill_screen(color)` | Fills all 76,800 pixels with one RGB565 value. |
+| `lcd_fill_rect(x0, y0, x1, y1, color)` | Includes both endpoints. Use `x0 <= x1 < 320` and `y0 <= y1 < 240`. Equal endpoints draw one pixel. |
+| `lcd_draw_string(x, y, str, fg, bg, size)` | Draws one opaque line. Use printable ASCII, NUL terminated, with up to 254 bytes before the NUL. |
+| `lcd_write_stripe(y, pixels)` | Optional. Writes 320 × 8 pixels starting at row `y` (0–232). Requires `EVO_API_FLAG_LCD_STRIPE` and a valid callback. |
+
+Text cells are 8 × 8, 16 × 16 or 24 × 24 at sizes 1, 2 or 3. The current
+driver renders size 4 as size 3. It fits whole cells up to the right edge
+and skips a line that extends below the display. Limit each size-3 call to
+eight characters so the line fits the driver's 10 KiB drawing buffer.
+
+### Game-owned pixels
+
+[evo_lcd.h](../include/evo_lcd.h) is header-only and included by `evo.h`.
+Pass a compatible `EvoAPI_t` pointer first. No helper runtime is required.
+`evo_lcd_ready(api)` checks availability and the basic callbacks.
+`evo_lcd_has_stripes(api)` checks only the optional capability.
+
+```c
+#include "evo_lcd.h"
+
+void draw_status(const EvoAPI_t *api) {
+    if (!evo_lcd_ready(api)) return;
+    api->lcd_fill_screen(0);
+    api->lcd_draw_string(12, 12, "READY", 0xffff, 0, 2);
+    api->lcd_fill_rect(12, 36, 91, 39, evo_rgb565(24, 200, 240));
+    evo_lcd_pixel(api, 319, 239, 0xffff);
+}
+```
+
+| Helper | Use |
+| --- | --- |
+| `evo_rgb565(r, g, b)` | Convert three 8-bit channels to a native 16-bit color. |
+| `evo_lcd_pixel(api, x, y, color)` | Set one pixel. |
+| `evo_lcd_blit(api, x, y, w, h, src, pitch)` | Copy a small opaque RGB565 image. Pitch is the distance between rows in pixels, at least `w`. Provide at least `(h - 1) * pitch + w` native `uint16_t` pixels. Uses one rectangle per horizontal run of equal colors. |
+| `evo_lcd_rows(api, y, rows, src, scratch)` | Send `rows` full-width rows, a positive multiple of eight, from `320 * rows` native pixels. Requires stripes. |
+| `evo_lcd_present(api, frame, scratch)` | Send all 240 rows from `EVO_LCD_PIXELS` native pixels in 30 synchronous writes. Requires stripes. |
+| `evo_lcd_pack(dst, color)` | Write one color to two bytes, high byte first, for a raw stripe. |
+
+The pixel, blit, rows and present helpers return false for unavailable
+output or invalid geometry. They reject out-of-bounds requests without
+clipping. True means the calls were issued. Firmware provides no transfer
+status. Supply valid buffers of the sizes shown and keep scratch separate.
+
+### Choose a memory budget
+
+**5 KiB** — Render directly into a static byte array. Each raw stripe
+contains `EVO_LCD_STRIPE_BYTES` (5,120) bytes in row order, high byte first.
+The firmware consumes it before returning. You can immediately reuse it.
+[LCD Meter](../examples/LCDMeter/main.c) draws just the bottom stripe.
+This example draws a full screen with the same buffer.
+
+```c
+static uint8_t stripe[EVO_LCD_STRIPE_BYTES];
+if (evo_lcd_ready(api) && evo_lcd_has_stripes(api)) {
+    for (unsigned y = 0; y < EVO_LCD_HEIGHT; y += EVO_LCD_STRIPE_ROWS) {
+        for (unsigned i = 0; i < EVO_LCD_STRIPE_BYTES / 2; ++i) {
+            unsigned x = i % EVO_LCD_WIDTH;
+            unsigned row = y + i / EVO_LCD_WIDTH;
+            evo_lcd_pack(stripe + 2 * i, evo_rgb565(x * 255 / 319, row, 96));
+        }
+        api->lcd_write_stripe(y, stripe);
+    }
+}
+```
+
+**155 KiB** — Keep a 150 KiB native framebuffer and a 5 KiB conversion
+buffer in static memory. [LCD Canvas](../examples/LCDCanvas/main.c) uses
+this approach. Redraw only changed bands with `evo_lcd_rows` when possible.
+Direct overlays do not update the game-owned framebuffer.
+
+```c
+static uint16_t frame[EVO_LCD_PIXELS];
+static uint8_t scratch[EVO_LCD_STRIPE_BYTES];
+frame[12 * EVO_LCD_WIDTH + 24] = evo_rgb565(255, 80, 0);
+evo_lcd_present(api, frame, scratch);
+// Later, send just rows 8 through 15 after changing this pixel.
+frame[12 * EVO_LCD_WIDTH + 24] = 0;
+evo_lcd_rows(api, 8, 8, frame + 8 * EVO_LCD_WIDTH, scratch);
+```
+
+## Immediate I/O
 
 `io_write(ops, len)` (`len <= 4096`) accepts only documented `EVO_IO_*` VDP and
 PSG bytecodes (`EVO_IO_END` `0x00`, `EVO_IO_VDP_DATA` `0x01` + 1B,
@@ -361,7 +449,7 @@ calls unless batching materially simplifies an app.
 
 This optional interface is for developers who already have an authenticated
 ESP component. The SDK includes [host declarations](../include/evo_esp.h).
-It does not include a module signer. The three examples need only the Arm CPU.
+It does not include a module signer. The included examples need only the Arm CPU.
 Include `evo_api.h` and `evo_esp.h`.
 The version 2 base size and existing callback offsets are unchanged.
 Native apps must check `EVO_API_FLAG_LAUNCH_SETTINGS`,

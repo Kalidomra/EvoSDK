@@ -2,6 +2,7 @@
 #define EVO_H
 
 #include "evo_api.h"
+#include "evo_lcd.h"
 
 /* Your game implements both functions. Return false to leave the game. */
 void game_start(void);

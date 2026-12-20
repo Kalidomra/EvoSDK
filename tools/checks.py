@@ -2,9 +2,72 @@
 from tools.preview import Game
 
 
+def check_lcd():
+    def pixel(data, x, y):
+        offset = 3 * (320 * y + x)
+        return data[offset:offset + 3]
+
+    for mode in ("on", "basic", "off"):
+        meter = Game("LCDMeter", mode)
+        assert meter.step() and "050%" in meter.row(9)
+        first = meter.lcd_frame()
+        assert meter.lcd_frame() is None
+        if mode == "off":
+            assert first is None and "LCD DISABLED" in meter.row(6)
+        else:
+            assert len(first) == 320 * 240 * 3
+            assert pixel(first, 0, 0) == bytes((8, 24, 41))
+            assert pixel(first, 0, 232) == pixel(first, 0, 239)
+            if mode == "on":
+                assert pixel(first, 0, 232) == bytes((49, 223, 239))
+                assert pixel(first, 319, 239) == bytes((239, 101, 239))
+            else:
+                assert pixel(first, 0, 232) == pixel(first, 319, 239) == bytes((57, 239, 239))
+            assert pixel(first, 134, 104) != pixel(first, 162, 104)
+            assert pixel(first, 162, 104) == pixel(first, 185, 163)
+            assert pixel(first, 186, 163) == pixel(first, 0, 0)
+            assert bytes((255, 255, 255)) in first[62*960:86*960]
+        assert meter.step(2) and "060%" in meter.row(9)
+        second = meter.lcd_frame()
+        if mode != "off":
+            assert pixel(first, 162, 104) != pixel(second, 162, 104)
+            assert first[62*960:86*960] != second[62*960:86*960]
+        else:
+            assert second is None
+        assert meter.step(2) and meter.lcd_frame() is None
+        assert meter.step(64) and meter.lcd_frame() == first
+        assert not meter.step(arm=True)
+    print("LCDMeter passed text, fills, stripe order, fallback, disabled mode and reset")
+
+    for mode in ("on", "basic", "off"):
+        game = Game("LCDCanvas", mode)
+        assert game.step() and "SUNSET" in game.row(10)
+        day = game.lcd_frame()
+        assert game.step(2) and "170" in game.row(10)
+        moved = game.lcd_frame()
+        assert game.step(64) and "NIGHT" in game.row(10)
+        night = game.lcd_frame()
+        if mode == "off":
+            assert day is moved is night is None
+        else:
+            assert day != moved != night
+            assert pixel(day, 54, 165) == bytes((255, 255, 255))
+            assert pixel(day, 53, 169) == bytes(3)
+            assert pixel(day, 0, 0) != pixel(night, 0, 0)
+            if mode == "on":
+                assert pixel(day, 0, 0) == bytes((41, 20, 115))
+                assert pixel(day, 319, 239) == bytes((8, 12, 24))
+                assert len({pixel(day, 0, y) for y in range(0, 240, 8)}) == 30
+            else:
+                assert "BASIC MODE" in game.row(6)
+        assert not game.step(arm=True)
+    print("LCDCanvas passed full frame, blit, pixel, controls and fallback modes")
+
+
 def run():
     if not __debug__:
         raise ValueError("Run the tests without Python optimization.")
+    check_lcd()
     hello = Game("HelloEvo")
     assert hello.step() and "EVO SDK" in hello.row(4)
     assert hello.step(66) and hello.row(10).index("<") == 13

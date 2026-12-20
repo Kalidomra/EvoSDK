@@ -91,6 +91,24 @@ Out-of-range origins outside the screen are skipped. Color 0 is transparent,
 per frame and plan for four on a scanline. Earlier sprites have priority.
 [Glow Grid](../examples/GlowGrid/main.c) draws a cursor before the bulbs.
 
+## Draw on the cartridge LCD
+
+Add this to `game_start()` to display a label and an orange bar on the
+cartridge. Keep important information on the TV when the LCD is disabled.
+
+```c
+if (evo_lcd_ready(evo)) {
+    evo->lcd_fill_screen(0);
+    evo->lcd_draw_string(16, 16, "POWER", 0xffff, 0, 2);
+    evo->lcd_fill_rect(16, 44, 175, 59, evo_rgb565(255, 144, 0));
+}
+```
+
+Update just the parts that change. [LCD Meter](../examples/LCDMeter/main.c)
+shows how to draw a gradient in 5 KiB. [LCD Canvas](../examples/LCDCanvas/main.c)
+renders every pixel from game code and adds a boat with `evo_lcd_blit`.
+See the [LCD reference](API.md#cartridge-lcd) for buffer sizes and byte order.
+
 ## Save a high score
 
 Launch the game in its own folder. [Star Catch](../examples/StarCatch/main.c)

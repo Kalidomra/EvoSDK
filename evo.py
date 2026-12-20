@@ -7,7 +7,7 @@ import sys
 
 from native import ROOT, VERSION, compile_image, configure, tool
 
-EXAMPLES = ("HelloEvo", "StarCatch", "GlowGrid")
+EXAMPLES = ("HelloEvo", "StarCatch", "GlowGrid", "LCDMeter", "LCDCanvas")
 NATIVE_EXAMPLES = ("Sonic",)
 COMMON = ["-std=c11", "-Wall", "-Wextra", ROOT / "runtime/evo.c"]
 
@@ -48,9 +48,11 @@ def main():
     builder = sub.add_parser("build", help="compile NAME or use all for the self-contained examples")
     builder.add_argument("name")
     builder.add_argument("options", nargs=argparse.REMAINDER, help="native example build options")
-    for cmd, help_text in (("new", "copy HelloEvo to projects/NAME"),
-                           ("preview", "play a trusted project on this computer")):
-        sub.add_parser(cmd, help=help_text).add_argument("name")
+    sub.add_parser("new", help="copy HelloEvo to projects/NAME").add_argument("name")
+    preview_cmd = sub.add_parser("preview", help="play a trusted project on this computer")
+    preview_cmd.add_argument("name")
+    preview_cmd.add_argument("--lcd", choices=("on", "basic", "off"), default="on",
+                             help="simulate full LCD support, no stripe extension, or no LCD")
     args = parser.parse_args()
     if args.command == "doctor":
         for name in ("gcc", "objcopy"):
@@ -78,7 +80,7 @@ def main():
     else:
         from tools import preview
         if args.command == "preview":
-            preview.play(args.name)
+            preview.play(args.name, args.lcd)
         else:
             from tools import checks
             checks.run()

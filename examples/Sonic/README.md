@@ -29,7 +29,7 @@ Keep the applicable SDK and ZOT notices with distributions.
 
 [build.py](build.py) calls the same [native compiler driver](../../native.py)
 you can use in your own projects. It compiles four application source files
-and the external CPU core. `build all` and the desktop preview cover the three
+and the external CPU core. `build all` and the desktop preview cover the five
 self-contained examples. This example needs an explicit ZOT directory.
 
 ## Apply the EvoSD patch

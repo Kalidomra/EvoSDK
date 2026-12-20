@@ -8,17 +8,22 @@
 | --- | --- |
 | `python evo.py doctor` | Prints the path and version of Arm GCC and objcopy |
 | `python native.py build/Starter.evo -- -std=c11 -Os starter.c` | Builds a standalone raw API application with its own entry point |
-| `python evo.py build all` | Produces three raw binaries and verifies the ELF target, Thumb entry and binary size |
+| `python evo.py build all` | Produces five raw binaries and verifies the ELF target, Thumb entry and binary size |
 | `python evo.py build Sonic --zot ../ZOT` | Builds the separate [SMS launcher example](../examples/Sonic/README.md) using an external CPU core |
 | `python evo.py test` | Runs the example C loops against simulated input and video memory, including all six puzzles |
 | `python evo.py preview GlowGrid` | Opens a desktop window with the first puzzle |
+| `python evo.py preview LCDCanvas` | Shows a full-screen sunset on the cartridge panel. Space switches to night. |
+| `python evo.py preview LCDMeter` | Shows a 50% meter with a gradient footer. Arrows change it and Space resets it. |
+| `python evo.py preview LCDMeter --lcd basic` | Draws a solid footer with stripe support unavailable |
+| `python evo.py preview LCDMeter --lcd off` | Shows LCD DISABLED on the TV and keeps the meter controls working |
 
 The host checks use a desktop C compiler and run the source as native code.
 Only run them on trusted projects. Set `EVO_HOST_CC` to the path of a
 native GCC or Clang executable if automatic detection fails.
 
 The preview handles the helper library, player 1, a simulated millisecond
-clock and the example's in-memory `best.dat`. It uses a desktop font and
+clock and the example's in-memory `best.dat`. The LCD panel appears on
+the first draw. Its font approximates the cartridge glyphs. The TV uses a desktop font and
 approximate colors. It visualizes sound with a footer flash. It does not
 emulate the CPUs, firmware sandbox, hardware timing, scanline limits,
 audio output or persistent storage. Unsupported callbacks are null.
@@ -37,7 +42,11 @@ Test on each intended host and record the firmware version and host type.
    that the score survived and the folder contains `best.dat`.
 3. Launch Glow Grid. Fire at the center clears the first puzzle. Release
    and press again to advance. Confirm the cursor and all bulbs stay visible.
-4. Try the firmware menu, resume play and return to the browser.
+4. With LCD enabled, check both LCD examples. Confirm the meter matches
+   the TV, the gradient reaches the bottom row and the sunset changes
+   to night. On basic firmware expect a solid footer and square sun.
+   Disable LCD and relaunch. Both TV displays should still respond.
+5. Try the firmware menu, resume play and return to the browser.
    Check the display and sound after returning.
 
 ## Common problems

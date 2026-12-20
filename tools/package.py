@@ -8,13 +8,13 @@ from evo import ROOT, EXAMPLES, build
 
 FILES = (
     "LICENSE", "native.py", "starter.c", "docs/API.md", "NATIVE.md",
-    "include/evo_api.h", "include/evo_esp.h", "runtime/evo.ld",
+    "include/evo_api.h", "include/evo_esp.h", "include/evo_lcd.h", "runtime/evo.ld",
     ".gitattributes", ".gitignore", ".vscode/tasks.json", "Build Examples.bat", "Create Project.bat",
     "README.md", "evo.py", "docs/GUIDE.md",
     "docs/TESTING.md", "docs/examples.svg",
     "include/evo.h", "runtime/evo.c", "runtime/start.c", "runtime/memory.c",
     "tools/__init__.py", "tools/checks.py", "tools/preview.c", "tools/preview.py",
-    "tools/package.py", "tools/gallery.py",
+    "tools/package.py", "tools/gallery.py", "tools/preview_lcd.h",
     *(f"examples/{name}/main.c" for name in EXAMPLES),
     *(f"examples/Sonic/{file}" for file in (
         "README.md", "ZOT_CHANGES.md", "zot-evosd.patch", "build.py", "profile.h", "api_compat.h",

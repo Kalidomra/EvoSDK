@@ -14,14 +14,15 @@ PALETTE = ("#101526", "#000000", "#30c36b", "#72dc82", "#5666ec", "#7b8bff",
 
 
 class Game:
-    def __init__(self, name):
+    def __init__(self, name, lcd="on"):
         files = sources(name)
         compiler = os.getenv("EVO_HOST_CC") or shutil.which("cc") or shutil.which("gcc")
         if not compiler:
             raise ValueError("Preview requires desktop GCC or Clang. Set EVO_HOST_CC.")
         folder = ROOT / "build" / name
         folder.mkdir(parents=True, exist_ok=True)
-        target = folder / ("preview.dll" if os.name == "nt" else "preview.so")
+        suffix = {"on": "", "basic": "-basic", "off": "-off"}[lcd]
+        target = folder / ("preview" + suffix + (".dll" if os.name == "nt" else ".so"))
         flags = ["-dynamiclib" if sys.platform == "darwin" else "-shared"]
         if os.name != "nt":
             flags.append("-fPIC")
@@ -30,8 +31,15 @@ class Game:
         self.lib = ctypes.CDLL(str(target))
         self.lib.video.restype = ctypes.c_void_p
         self.lib.start_game.restype = None
-        self.lib.start_game()
+        self.lib.start_game.argtypes = [ctypes.c_int, ctypes.c_int]
+        self.lib.take_lcd_frame.restype = ctypes.c_void_p
+        self.lib.start_game(lcd != "off", lcd != "basic")
         self.ram = (ctypes.c_ubyte * 16384).from_address(self.lib.video())
+
+    def lcd_frame(self):
+        """Return RGB bytes once per changed LCD frame."""
+        pixels = self.lib.take_lcd_frame()
+        return ctypes.string_at(pixels, 320 * 240 * 3) if pixels else None
 
     def step(self, keys=0, arm=False):
         return bool(self.lib.step_game(keys, arm))
@@ -59,18 +67,24 @@ class Game:
                         yield x + col, y + row, PALETTE[color]
 
 
-def play(name):
+def play(name, lcd="on"):
     import tkinter as tk
     from tkinter import font
 
-    game = Game(name)
+    game = Game(name, lcd)
     window = tk.Tk()
     window.title(f"Evo SDK    /    {name}")
     window.resizable(False, False)
     scale = 3
-    panel = tk.Canvas(window, width=256 * scale, height=192 * scale,
+    displays = tk.Frame(window, bg="#202a41")
+    displays.pack()
+    panel = tk.Canvas(displays, width=256 * scale, height=192 * scale,
                       bg=PALETTE[0], highlightthickness=0)
-    panel.pack()
+    panel.pack(side="left")
+    cartridge = tk.Frame(displays, bg="#202a41")
+    tk.Label(cartridge, text="CARTRIDGE LCD", bg="#202a41", fg="white", pady=8).pack()
+    screen = tk.Label(cartridge, borderwidth=0)
+    screen.pack()
     face = font.nametofont("TkFixedFont").copy()
     face.configure(size=-19, weight="bold")
     status = tk.Label(window, text="Arrows   /   Space to fire   /   Esc to exit",
@@ -99,6 +113,12 @@ def play(name):
             for x, y, color in game.pixels():
                 panel.create_rectangle(x * scale, y * scale, (x + 1) * scale,
                                        (y + 1) * scale, fill=color, outline="")
+        pixels = game.lcd_frame()
+        if pixels is not None:
+            if not hasattr(screen, "image"):
+                cartridge.pack(side="left", padx=12)
+            screen.image = tk.PhotoImage(data=b"P6\n320 240\n255\n" + pixels, format="PPM")
+            screen.configure(image=screen.image)
         status.configure(fg=PALETTE[11] if game.lib.divider() else PALETTE[15])
         window.after(16, redraw)
 

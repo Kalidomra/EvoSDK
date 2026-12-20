@@ -15,7 +15,8 @@ no signing key, firmware build or Z80 code.
 
 The [direct I/O build](NATIVE.md) lets you own startup, timing, display,
 input, sound and file handling. The same SDK includes optional game helpers,
-examples and a desktop preview.
+examples and a desktop preview. Games can draw on the
+[320×240 cartridge LCD](docs/API.md#cartridge-lcd) independently of the TV.
 
 ```sh
 python native.py build/Starter.evo -- -std=c11 -Os starter.c
@@ -36,9 +37,11 @@ You can also rebuild the examples from the included source.
 | [HelloEvo](examples/HelloEvo/main.c) | Move left or right. Press Fire to play a note. | Held input, button presses, text and a counter |
 | [Star Catch](examples/StarCatch/main.c) | Press Fire. Move the net to catch falling stars. Three misses end the round. | Pixel art, collision, difficulty and `best.dat` |
 | [Glow Grid](examples/GlowGrid/main.c) | Tap directions to choose a bulb. Fire toggles it and its neighbors. Turn them all off. | Six puzzles, bit masks and sprite priority |
+| [LCD Meter](examples/LCDMeter/main.c) | Adjust power with Left and Right. Fire resets to 50%. | LCD text, fills and an eight-row gradient using 5 KiB |
+| [LCD Canvas](examples/LCDCanvas/main.c) | Move the sun with Left and Right. Fire toggles night. | A full RGB565 framebuffer, a bitmap and a single pixel |
 
 Use controller 1. **Fire** is the left button. **Arm** is the right button
-and returns to the browser in these three examples.
+and returns to the browser in these five examples.
 
 ## Advanced example · Sonic the Hedgehog
 
@@ -86,15 +89,18 @@ directly on your computer. The EvoSD sandbox applies on the cartridge.
 
 ```sh
 python evo.py preview StarCatch
+python evo.py preview LCDMeter
+python evo.py preview LCDCanvas
 python evo.py preview MyGame
 python evo.py test
 ```
 
 Use the arrow keys, Space for Fire and Escape to close. The preview shows
-text and sprites. The footer flashes for sound. See [preview limits](docs/TESTING.md)
+text and sprites. A second panel appears when the game draws on the LCD.
+The footer flashes for sound. See [preview limits](docs/TESTING.md)
 before using advanced firmware calls.
 
-## Build the three self-contained examples
+## Build the five self-contained examples
 
 ```sh
 python evo.py build all

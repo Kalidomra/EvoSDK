@@ -9,6 +9,8 @@
 #define EXPORT
 #endif
 
+#include "preview_lcd.h"
+
 void evo_begin(const EvoAPI_t *api);
 bool evo_step(void);
 
@@ -61,18 +63,23 @@ static uint32_t read_score(void *file, void *dst, uint32_t size) {
     return size;
 }
 
-static const EvoAPI_t api = {
+static EvoAPI_t api = {
     .magic = EVO_API_MAGIC, .version = EVO_API_VERSION, .struct_size = EVO_API_V2_BASE_SIZE,
     .input = input, .prev_input = prev, .poll_input = nothing,
     .vdp_stream = stream, .vdp_stream_size = sizeof stream,
     .vdp_init_text = nothing, .vdp_write = write_vram, .commit_frame = commit,
     .psg_tone = tone, .psg_silence = silence, .get_tick = ticks,
+    .lcd_is_enabled = lcd_enabled, .lcd_fill_screen = lcd_fill,
+    .lcd_fill_rect = lcd_rect, .lcd_draw_string = lcd_text,
     .file_open = open_score, .file_read = read_score,
     .file_write = write_score, .file_close = close_score
 };
 
-EXPORT void start_game(void) {
+EXPORT void start_game(int enabled, int stripes) {
     assert(evo_api_is_compatible(&api));
+    lcd_on = enabled != 0;
+    api.flags = stripes ? EVO_API_FLAG_LCD_STRIPE : 0;
+    api.lcd_write_stripe = stripes ? lcd_stripe : NULL;
     vram[0x3b00] = 0xd0;
     evo_begin(&api);
 }

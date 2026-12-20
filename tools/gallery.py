@@ -1,7 +1,7 @@
 """Render sample game frames from the host preview into the README gallery."""
 from html import escape
 
-from evo import ROOT, EXAMPLES
+from evo import ROOT
 from tools.preview import Game
 
 
@@ -9,7 +9,7 @@ def render():
     svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 232" width="1236" height="348">',
            '<title>Frames from HelloEvo, Star Catch and Glow Grid</title>',
            '<rect width="824" height="232" rx="8" fill="#101526"/>']
-    for i, name in enumerate(EXAMPLES):
+    for i, name in enumerate(("HelloEvo", "StarCatch", "GlowGrid")):
         game = Game(name)
         game.step()
         if name == "HelloEvo":
