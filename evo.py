@@ -8,6 +8,7 @@ import sys
 from native import ROOT, VERSION, compile_image, configure, tool
 
 EXAMPLES = ("HelloEvo", "StarCatch", "GlowGrid")
+NATIVE_EXAMPLES = ("Sonic",)
 COMMON = ["-std=c11", "-Wall", "-Wextra", ROOT / "runtime/evo.c"]
 
 
@@ -16,10 +17,12 @@ def project(name):
             re.fullmatch(r"(?i:all|con|prn|aux|nul|com[0-9]|lpt[0-9])", name)):
         raise ValueError("Use 1-40 letters, digits or underscores. Start with a letter "
                          "and avoid reserved names.")
-    return ROOT / ("examples" if name in EXAMPLES else "projects") / name
+    return ROOT / ("examples" if name in EXAMPLES + NATIVE_EXAMPLES else "projects") / name
 
 
 def sources(name):
+    if name in NATIVE_EXAMPLES:
+        raise ValueError(f"{name} uses native I/O outside the desktop preview. See examples/{name}/README.md")
     folder = project(name)
     files = sorted(folder.glob("*.c"))
     if not files:
@@ -42,9 +45,11 @@ def main():
     sub.add_parser("test", help="run the example tests with a native C compiler")
     native = sub.add_parser("native", help="link your own _start directly against the Evo API")
     configure(native)
+    builder = sub.add_parser("build", help="compile NAME or use all for the self-contained examples")
+    builder.add_argument("name")
+    builder.add_argument("options", nargs=argparse.REMAINDER, help="native example build options")
     for cmd, help_text in (("new", "copy HelloEvo to projects/NAME"),
-                           ("preview", "play a trusted project on this computer"),
-                           ("build", "compile NAME or use all for the three examples")):
+                           ("preview", "play a trusted project on this computer")):
         sub.add_parser(cmd, help=help_text).add_argument("name")
     args = parser.parse_args()
     if args.command == "doctor":
@@ -53,7 +58,7 @@ def main():
             print(exe, subprocess.check_output([exe, "--version"], text=True).splitlines()[0])
     elif args.command == "new":
         folder = project(args.name)
-        if folder.exists() or args.name.lower() in [n.lower() for n in EXAMPLES]:
+        if folder.exists() or args.name.lower() in [n.lower() for n in EXAMPLES + NATIVE_EXAMPLES]:
             raise ValueError("That project or example name is already taken.")
         folder.mkdir(parents=True)
         shutil.copyfile(project("HelloEvo") / "main.c", folder / "main.c")
@@ -63,6 +68,11 @@ def main():
             native.error("supply your sources after the output filename")
         compile_image(args.output, args.arguments)
     elif args.command == "build":
+        if args.name in NATIVE_EXAMPLES:
+            result = subprocess.run([sys.executable, project(args.name) / "build.py", *args.options])
+            sys.exit(result.returncode)
+        if args.options:
+            builder.error("extra options are only supported by native examples")
         for name in EXAMPLES if args.name == "all" else [args.name]:
             build(name)
     else:

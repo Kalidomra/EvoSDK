@@ -16,6 +16,11 @@ FILES = (
     "tools/__init__.py", "tools/checks.py", "tools/preview.c", "tools/preview.py",
     "tools/package.py", "tools/gallery.py",
     *(f"examples/{name}/main.c" for name in EXAMPLES),
+    *(f"examples/Sonic/{file}" for file in (
+        "README.md", "ZOT_CHANGES.md", "build.py", "profile.h", "api_compat.h",
+        "evo_main.c", "sms.c", "sms.h", "video.c", "video.h", "pacing.c", "pacing.h",
+        "evo_download_bar.h", "evo_game_download.h",
+    )),
 )
 
 

@@ -38,7 +38,19 @@ You can also rebuild the examples from the included source.
 | [Glow Grid](examples/GlowGrid/main.c) | Tap directions to choose a bulb. Fire toggles it and its neighbors. Turn them all off. | Six puzzles, bit masks and sprite priority |
 
 Use controller 1. **Fire** is the left button. **Arm** is the right button
-and returns to the browser in every example.
+and returns to the browser in these three examples.
+
+## Advanced example · Sonic the Hedgehog
+
+The [SMS launcher](examples/Sonic/README.md) shows how an emulator uses
+direct video, sound, file and input calls in its own frame loop. Its source
+is included. Supply the external ZOT CPU core to build it and your own
+Master System ROM to play. Read [our changes to ZOT](examples/Sonic/ZOT_CHANGES.md)
+for differences between the public core and the EvoSD build.
+
+```sh
+python evo.py build Sonic --zot ../ZOT
+```
 
 ## Make your first game
 
@@ -81,7 +93,7 @@ Use the arrow keys, Space for Fire and Escape to close. The preview shows
 text and sprites. The footer flashes for sound. See [preview limits](docs/TESTING.md)
 before using advanced firmware calls.
 
-## Build all examples
+## Build the three self-contained examples
 
 ```sh
 python evo.py build all

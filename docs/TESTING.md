@@ -9,6 +9,7 @@
 | `python evo.py doctor` | Prints the path and version of Arm GCC and objcopy |
 | `python native.py build/Starter.evo -- -std=c11 -Os starter.c` | Builds a standalone raw API application with its own entry point |
 | `python evo.py build all` | Produces three raw binaries and verifies the ELF target, Thumb entry and binary size |
+| `python evo.py build Sonic --zot ../ZOT` | Builds the separate [SMS launcher example](../examples/Sonic/README.md) using an external CPU core |
 | `python evo.py test` | Runs the example C loops against simulated input and video memory, including all six puzzles |
 | `python evo.py preview GlowGrid` | Opens a desktop window with the first puzzle |
 
@@ -22,7 +23,8 @@ approximate colors. It visualizes sound with a footer flash. It does not
 emulate the CPUs, firmware sandbox, hardware timing, scanline limits,
 audio output or persistent storage. Unsupported callbacks are null.
 Use the console for other firmware features. The preview never opens
-a compiled `.evo` image.
+a compiled `.evo` image. The Sonic launcher uses direct I/O and requires
+its own [test procedure](../examples/Sonic/README.md#check-the-build).
 
 ## Console checklist
 

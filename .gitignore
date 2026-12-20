@@ -10,5 +10,10 @@ __pycache__/
 *.dll
 *.dylib
 *.evo
+*.sms
+*.romlink
+/examples/Sonic/ZOT/
+/examples/Sonic/z80.c
+/examples/Sonic/z80.h
 .DS_Store
 Thumbs.db
