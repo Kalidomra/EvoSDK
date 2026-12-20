@@ -45,8 +45,9 @@ and returns to the browser in these three examples.
 The [SMS launcher](examples/Sonic/README.md) shows how an emulator uses
 direct video, sound, file and input calls in its own frame loop. Its source
 is included. Supply the external ZOT CPU core to build it and your own
-Master System ROM to play. Read [our changes to ZOT](examples/Sonic/ZOT_CHANGES.md)
-for differences between the public core and the EvoSD build.
+Master System ROM to play. You can use the public core as supplied or
+[apply the included EvoSD patch](examples/Sonic/README.md#apply-the-evosd-patch)
+to reproduce [our ZOT changes](examples/Sonic/ZOT_CHANGES.md).
 
 ```sh
 python evo.py build Sonic --zot ../ZOT

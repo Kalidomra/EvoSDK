@@ -7,7 +7,9 @@ The baseline for this comparison is Salvatore Sanfilippo's
 We compared its [z80.h](https://github.com/antirez/ZOT/blob/1cb85abbbd1b5e00d9e2b7c6c2ab87b3f8c11cf3/z80.h)
 and [z80.c](https://github.com/antirez/ZOT/blob/1cb85abbbd1b5e00d9e2b7c6c2ab87b3f8c11cf3/z80.c)
 with the files used to build the EvoSD launcher. This guide describes the
-differences. The SDK does not ship either core.
+differences. The [optional patch](zot-evosd.patch) contains the changes to
+both files. Follow the [application and reversal steps](README.md#apply-the-evosd-patch)
+to switch between stock and patched builds.
 
 ## What the example uses
 

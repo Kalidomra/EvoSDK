@@ -9,7 +9,7 @@ from evo import ROOT, EXAMPLES, build
 FILES = (
     "LICENSE", "native.py", "starter.c", "docs/API.md", "NATIVE.md",
     "include/evo_api.h", "include/evo_esp.h", "runtime/evo.ld",
-    ".gitignore", ".vscode/tasks.json", "Build Examples.bat", "Create Project.bat",
+    ".gitattributes", ".gitignore", ".vscode/tasks.json", "Build Examples.bat", "Create Project.bat",
     "README.md", "evo.py", "docs/GUIDE.md",
     "docs/TESTING.md", "docs/examples.svg",
     "include/evo.h", "runtime/evo.c", "runtime/start.c", "runtime/memory.c",
@@ -17,7 +17,7 @@ FILES = (
     "tools/package.py", "tools/gallery.py",
     *(f"examples/{name}/main.c" for name in EXAMPLES),
     *(f"examples/Sonic/{file}" for file in (
-        "README.md", "ZOT_CHANGES.md", "build.py", "profile.h", "api_compat.h",
+        "README.md", "ZOT_CHANGES.md", "zot-evosd.patch", "build.py", "profile.h", "api_compat.h",
         "evo_main.c", "sms.c", "sms.h", "video.c", "video.h", "pacing.c", "pacing.h",
         "evo_download_bar.h", "evo_game_download.h",
     )),

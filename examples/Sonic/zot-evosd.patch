@@ -1,0 +1,628 @@
+EvoSD changes to ZOT for the Sonic SMS example
+Base: https://github.com/antirez/ZOT/commit/1cb85abbbd1b5e00d9e2b7c6c2ab87b3f8c11cf3
+Apply from the ZOT root with git apply. See examples/Sonic/README.md.
+EvoSD modifications are covered by the SDK's MIT license.
+
+Upstream notice and license
+
+MIT License
+
+Copyright (c) 2026 Salvatore Sanfilippo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+diff --git a/z80.c b/z80.c
+index 98373dc..12ef103 100644
+--- a/z80.c
++++ b/z80.c
+@@ -28,24 +28,66 @@
+ #include "z80.h"
+ #include <string.h>
+ 
++#ifndef Z80_HOT_SECTION
++#define Z80_HOT_SECTION ".itcm_overlay.coleco"
++#endif
++
++#if defined(__GNUC__) && defined(__arm__) && !defined(EVO_PLATFORM_APP)
++#define Z80_HOT \
++    __attribute__((optimize("O3"), section(Z80_HOT_SECTION)))
++#else
++#define Z80_HOT
++#endif
++
+ /* ===================================================================
+  * HELPER MACROS
+  * =================================================================== */
+ 
+-/* Read/write memory through callbacks. */
++/* A firmware that dedicates this Z80 instance to one machine can bind
++ * its reads directly. Other users keep the generic callback API. */
++#ifdef Z80_MEMORY_ACCESS_HEADER
++#include Z80_MEMORY_ACCESS_HEADER
++#define RB(addr)      Z80_READ_BYTE(cpu, (addr))
++#define RW(addr)      Z80_READ_WORD(cpu, (addr))
++#else
+ #define RB(addr)      cpu->mem_read(cpu->ctx, (addr))
+-#define WB(addr, val) cpu->mem_write(cpu->ctx, (addr), (val))
+-
+ /* Read a 16-bit word from memory (little-endian: low byte first). */
+ #define RW(addr)      ((uint16_t)RB(addr) | ((uint16_t)RB((uint16_t)((addr)+1)) << 8))
++#endif
++#define WB(addr, val) cpu->mem_write(cpu->ctx, (addr), (val))
+ 
+ /* Write a 16-bit word to memory (little-endian). Uses temps to eval once. */
+ #define WW(addr, val) do { uint16_t _a=(addr), _v=(val); \
+     WB(_a, _v & 0xFF); WB((uint16_t)(_a+1), _v >> 8); } while(0)
+ 
+-/* I/O port access. */
+-#define IN(port)       cpu->io_read(cpu->ctx, (port))
+-#define OUT(port, val) cpu->io_write(cpu->ctx, (port), (val))
++/* Absolute I/O-strobe time for the instruction in progress.  base_offset is
++ * the nominal unprefixed /IORQ position and base_m1_fetches is that form's M1
++ * count.  Ignored DD/FD prefixes each add a waited 5T before the operation. */
++static inline uint64_t io_strobe_clock(const Z80 *cpu,
++                                       uint8_t base_offset,
++                                       uint8_t base_m1_fetches)
++{
++    uint32_t extra_prefixes = cpu->m1_fetches > base_m1_fetches ?
++        cpu->m1_fetches - base_m1_fetches : 0u;
++    return cpu->clocks + base_offset + (uint64_t)extra_prefixes * 4u +
++           (uint64_t)cpu->m1_fetches * cpu->m1_wait_tstates;
++}
++
++static inline uint8_t io_read_at(Z80 *cpu, uint16_t port,
++                                 uint8_t base_offset,
++                                 uint8_t base_m1_fetches)
++{
++    cpu->io_clock = io_strobe_clock(cpu, base_offset, base_m1_fetches);
++    return cpu->io_read(cpu->ctx, port);
++}
++
++static inline void io_write_at(Z80 *cpu, uint16_t port, uint8_t value,
++                               uint8_t base_offset,
++                               uint8_t base_m1_fetches)
++{
++    cpu->io_clock = io_strobe_clock(cpu, base_offset, base_m1_fetches);
++    cpu->io_write(cpu->ctx, port, value);
++}
+ 
+ /* Fetch the next byte from PC and advance PC. */
+ #define FETCH() RB(cpu->pc++)
+@@ -68,13 +110,19 @@
+ #define SET_HL(v) do { uint16_t _v=(v); cpu->h = _v >> 8; cpu->l = _v & 0xFF; } while(0)
+ #define SET_AF(v) do { uint16_t _v=(v); cpu->a = _v >> 8; cpu->f = _v & 0xFF; } while(0)
+ 
+-/* Push/pop 16-bit values on the stack. Final memory layout matches Z80
+- * stack semantics: low byte at [SP], high byte at [SP+1]. */
+-#define PUSH(v) do { cpu->sp -= 2; WW(cpu->sp, (v)); } while(0)
++/* PUSH performs two descending bus writes: high byte first, then low byte.
++ * Final memory layout remains low at [SP], high at [SP+1]. */
++#define PUSH(v) do { uint16_t _v = (v); \
++    cpu->sp--; WB(cpu->sp, _v >> 8); \
++    cpu->sp--; WB(cpu->sp, _v & 0xFF); \
++} while(0)
+ #define POP()   (cpu->sp += 2, RW(cpu->sp - 2))
+ 
+ /* Increment the R register (lower 7 bits only, bit 7 preserved). */
+-#define INC_R() (cpu->r = (cpu->r & 0x80) | ((cpu->r + 1) & 0x7F))
++#define INC_R() do { \
++    cpu->r = (cpu->r & 0x80) | ((cpu->r + 1) & 0x7F); \
++    cpu->m1_fetches++; \
++} while (0)
+ 
+ /* ===================================================================
+  * FLAG COMPUTATION TABLES
+@@ -111,6 +159,26 @@ static void init_tables(void) {
+     }
+ }
+ 
++/*
++ * Flags produced by the Z80 block-I/O family after B has been decremented.
++ *
++ * S, Z, Y and X come from the new B.  N copies bit 7 of the transferred
++ * byte.  H and C reflect the ninth bit of the instruction-specific sum, and
++ * P/V is the parity of the low three sum bits XOR the new B.  These flags are
++ * architecturally observable; treating the operation as DEC B gives wrong
++ * carry/parity state to code following a VDP transfer.
++ */
++static inline void block_io_flags(Z80 *cpu, uint8_t value,
++                                  uint16_t sum)
++{
++    uint8_t b = cpu->b;
++    cpu->f = (b & (Z80_SF | Z80_YF | Z80_XF))
++           | (b == 0u ? Z80_ZF : 0u)
++           | ((value & 0x80u) != 0u ? Z80_NF : 0u)
++           | ((sum & 0x100u) != 0u ? (Z80_HF | Z80_CF) : 0u)
++           | parity_table[((uint8_t)sum & 0x07u) ^ b];
++}
++
+ /* ===================================================================
+  * ALU OPERATIONS
+  * ===================================================================
+@@ -396,7 +464,22 @@ static inline int check_condition(Z80 *cpu, int cc) {
+  * (undocumented), and (HL) is replaced with (IX+d) or (IY+d).
+  */
+ 
++#ifdef Z80_INDEXED_REG8
++#include <stddef.h>
++/* The six contiguous CPU bytes match register encodings 0 through 5. */
++_Static_assert(offsetof(Z80, c) == offsetof(Z80, b) + 1 &&
++               offsetof(Z80, d) == offsetof(Z80, b) + 2 &&
++               offsetof(Z80, e) == offsetof(Z80, b) + 3 &&
++               offsetof(Z80, h) == offsetof(Z80, b) + 4 &&
++               offsetof(Z80, l) == offsetof(Z80, b) + 5, "Z80 register layout");
++#endif
++
+ static inline uint8_t read_reg8(Z80 *cpu, int r) {
++#ifdef Z80_INDEXED_REG8
++    if ((unsigned)r < 6u) return ((const unsigned char *)cpu)[offsetof(Z80, b) + (unsigned)r];
++    if (r == 6) return RB(HL());
++    return r == 7 ? cpu->a : 0;
++#else
+     switch (r) {
+     case 0: return cpu->b;
+     case 1: return cpu->c;
+@@ -408,9 +491,15 @@ static inline uint8_t read_reg8(Z80 *cpu, int r) {
+     case 7: return cpu->a;
+     }
+     return 0;
++#endif
+ }
+ 
+ static inline void write_reg8(Z80 *cpu, int r, uint8_t val) {
++#ifdef Z80_INDEXED_REG8
++    if ((unsigned)r < 6u) ((unsigned char *)cpu)[offsetof(Z80, b) + (unsigned)r] = val;
++    else if (r == 6) WB(HL(), val);
++    else if (r == 7) cpu->a = val;
++#else
+     switch (r) {
+     case 0: cpu->b = val; break;
+     case 1: cpu->c = val; break;
+@@ -421,6 +510,7 @@ static inline void write_reg8(Z80 *cpu, int r, uint8_t val) {
+     case 6: WB(HL(), val); break;
+     case 7: cpu->a = val; break;
+     }
++#endif
+ }
+ 
+ /* Read/write 16-bit register pairs. Encoding varies by instruction group:
+@@ -508,7 +598,7 @@ static inline void op_daa(Z80 *cpu) {
+  *   Bits 5-3: bit number (for BIT/RES/SET) or shift type (for group 00)
+  *   Bits 2-0: register (B,C,D,E,H,L,(HL),A)
+  */
+-static int exec_cb(Z80 *cpu) {
++Z80_HOT static int exec_cb(Z80 *cpu) {
+     uint8_t op = FETCH();
+     INC_R();
+ 
+@@ -568,7 +658,7 @@ static int exec_cb(Z80 *cpu) {
+  *
+  * All operations take 23 T-states (except BIT which takes 20).
+  */
+-static int exec_ddfdcb(Z80 *cpu, uint16_t ixiy) {
++Z80_HOT static int exec_ddfdcb(Z80 *cpu, uint16_t ixiy) {
+     int8_t d = (int8_t)FETCH();    /* Displacement */
+     uint8_t op = FETCH();          /* Opcode */
+ 
+@@ -617,7 +707,7 @@ static int exec_ddfdcb(Z80 *cpu, uint16_t ixiy) {
+ }
+ 
+ /* Forward declaration: used by DD/FD fallback re-decoding. */
+-static int exec_opcode(Z80 *cpu, uint8_t op);
++Z80_HOT static int exec_opcode(Z80 *cpu, uint8_t op);
+ 
+ /* ===================================================================
+  * ED-PREFIX EXECUTION
+@@ -632,7 +722,7 @@ static int exec_opcode(Z80 *cpu, uint8_t op);
+  *   - Special: NEG, RLD, RRD, LD I,A, LD R,A, LD A,I, LD A,R
+  *   - IN r,(C) and OUT (C),r
+  */
+-static int exec_ed(Z80 *cpu) {
++Z80_HOT static int exec_ed(Z80 *cpu) {
+     uint8_t op = FETCH();
+     INC_R();
+ 
+@@ -645,7 +735,7 @@ static int exec_ed(Z80 *cpu) {
+     case 0x40: case 0x48: case 0x50: case 0x58:
+     case 0x60: case 0x68: case 0x70: case 0x78: {
+         int r = (op >> 3) & 7;
+-        uint8_t val = IN(BC());
++        uint8_t val = io_read_at(cpu, BC(), 9u, 2u);
+         cpu->f = sz53p_table[val] | (cpu->f & Z80_CF);
+         if (r != 6) write_reg8(cpu, r, val);
+         return 12;
+@@ -659,7 +749,7 @@ static int exec_ed(Z80 *cpu) {
+     case 0x61: case 0x69: case 0x71: case 0x79: {
+         int r = (op >> 3) & 7;
+         uint8_t val = (r == 6) ? 0 : read_reg8(cpu, r);
+-        OUT(BC(), val);
++        io_write_at(cpu, BC(), val, 9u, 2u);
+         return 12;
+     }
+ 
+@@ -747,6 +837,7 @@ static int exec_ed(Z80 *cpu) {
+     case 0x4D: case 0x5D: case 0x6D: case 0x7D:
+         cpu->iff1 = cpu->iff2;
+         cpu->pc = POP();
++        if (cpu->reti) cpu->reti(cpu->ctx);
+         return 14;
+ 
+     /* ====================== IM modes ====================== */
+@@ -975,29 +1066,34 @@ static int exec_ed(Z80 *cpu) {
+ 
+     /* INI: (HL) = IN(C), HL++, B--. */
+     case 0xA2: {
+-        uint8_t val = IN(BC());
++        uint8_t val = io_read_at(cpu, BC(), 10u, 2u);
+         WB(HL(), val);
+         SET_HL(HL() + 1);
+-        cpu->b = alu_dec(cpu, cpu->b);
+-        /* N is set (from dec), Z from B. Other flags are complex/undocumented. */
++        cpu->b--;
++        block_io_flags(cpu, val,
++                       (uint16_t)val + (uint8_t)(cpu->c + 1u));
+         return 16;
+     }
+ 
+     /* IND: (HL) = IN(C), HL--, B--. */
+     case 0xAA: {
+-        uint8_t val = IN(BC());
++        uint8_t val = io_read_at(cpu, BC(), 10u, 2u);
+         WB(HL(), val);
+         SET_HL(HL() - 1);
+-        cpu->b = alu_dec(cpu, cpu->b);
++        cpu->b--;
++        block_io_flags(cpu, val,
++                       (uint16_t)val + (uint8_t)(cpu->c - 1u));
+         return 16;
+     }
+ 
+     /* INIR: Repeat INI until B=0. */
+     case 0xB2: {
+-        uint8_t val = IN(BC());
++        uint8_t val = io_read_at(cpu, BC(), 10u, 2u);
+         WB(HL(), val);
+         SET_HL(HL() + 1);
+-        cpu->b = alu_dec(cpu, cpu->b);
++        cpu->b--;
++        block_io_flags(cpu, val,
++                       (uint16_t)val + (uint8_t)(cpu->c + 1u));
+         if (cpu->b) {
+             cpu->pc -= 2;
+             return 21;
+@@ -1007,10 +1103,12 @@ static int exec_ed(Z80 *cpu) {
+ 
+     /* INDR: Repeat IND until B=0. */
+     case 0xBA: {
+-        uint8_t val = IN(BC());
++        uint8_t val = io_read_at(cpu, BC(), 10u, 2u);
+         WB(HL(), val);
+         SET_HL(HL() - 1);
+-        cpu->b = alu_dec(cpu, cpu->b);
++        cpu->b--;
++        block_io_flags(cpu, val,
++                       (uint16_t)val + (uint8_t)(cpu->c - 1u));
+         if (cpu->b) {
+             cpu->pc -= 2;
+             return 21;
+@@ -1021,27 +1119,30 @@ static int exec_ed(Z80 *cpu) {
+     /* OUTI: OUT(C) = (HL), HL++, B--. */
+     case 0xA3: {
+         uint8_t val = RB(HL());
+-        cpu->b = alu_dec(cpu, cpu->b);
+-        OUT(BC(), val);
++        cpu->b--;
++        io_write_at(cpu, BC(), val, 13u, 2u);
+         SET_HL(HL() + 1);
++        block_io_flags(cpu, val, (uint16_t)val + cpu->l);
+         return 16;
+     }
+ 
+     /* OUTD: OUT(C) = (HL), HL--, B--. */
+     case 0xAB: {
+         uint8_t val = RB(HL());
+-        cpu->b = alu_dec(cpu, cpu->b);
+-        OUT(BC(), val);
++        cpu->b--;
++        io_write_at(cpu, BC(), val, 13u, 2u);
+         SET_HL(HL() - 1);
++        block_io_flags(cpu, val, (uint16_t)val + cpu->l);
+         return 16;
+     }
+ 
+     /* OTIR: Repeat OUTI until B=0. */
+     case 0xB3: {
+         uint8_t val = RB(HL());
+-        cpu->b = alu_dec(cpu, cpu->b);
+-        OUT(BC(), val);
++        cpu->b--;
++        io_write_at(cpu, BC(), val, 13u, 2u);
+         SET_HL(HL() + 1);
++        block_io_flags(cpu, val, (uint16_t)val + cpu->l);
+         if (cpu->b) {
+             cpu->pc -= 2;
+             return 21;
+@@ -1052,9 +1153,10 @@ static int exec_ed(Z80 *cpu) {
+     /* OTDR: Repeat OUTD until B=0. */
+     case 0xBB: {
+         uint8_t val = RB(HL());
+-        cpu->b = alu_dec(cpu, cpu->b);
+-        OUT(BC(), val);
++        cpu->b--;
++        io_write_at(cpu, BC(), val, 13u, 2u);
+         SET_HL(HL() - 1);
++        block_io_flags(cpu, val, (uint16_t)val + cpu->l);
+         if (cpu->b) {
+             cpu->pc -= 2;
+             return 21;
+@@ -1084,9 +1186,8 @@ static int exec_ed(Z80 *cpu) {
+  *
+  * DDCB and FDCB are handled by exec_ddfdcb().
+  */
+-static int exec_ddfd(Z80 *cpu, uint16_t *ixiy) {
+-    uint8_t op = FETCH();
+-    INC_R();
++Z80_HOT static int exec_ddfd_with_opcode(Z80 *cpu, uint16_t *ixiy,
++                                          uint8_t op) {
+ 
+     /* DDCB / FDCB: indexed bit operations. */
+     if (op == 0xCB) {
+@@ -1213,7 +1314,8 @@ static int exec_ddfd(Z80 *cpu, uint16_t *ixiy) {
+     /* ====================== EX (SP),IX ====================== */
+     case 0xE3: {
+         uint16_t tmp = RW(cpu->sp);
+-        WW(cpu->sp, *ixiy);
++        WB((uint16_t)(cpu->sp + 1u), *ixiy >> 8);
++        WB(cpu->sp, *ixiy & 0xFFu);
+         *ixiy = tmp;
+         return 23;
+     }
+@@ -1261,6 +1363,12 @@ static int exec_ddfd(Z80 *cpu, uint16_t *ixiy) {
+             uint16_t *last_prefix = (op == 0xDD) ? &cpu->ix : &cpu->iy;
+ 
+             do {
++#ifdef Z80_PREFIX_FETCH_LIMIT
++                /* The current prefix and the already fetched second byte
++                 * are both on the bus before the repeat loop starts. */
++                if (Z80_PREFIX_FETCH_LIMIT(cpu, (unsigned)prefixes + 1u))
++                    return (prefixes + 1) * 4;
++#endif
+                 op = FETCH();
+                 INC_R();
+                 prefixes++;
+@@ -1268,14 +1376,12 @@ static int exec_ddfd(Z80 *cpu, uint16_t *ixiy) {
+                     last_prefix = (op == 0xDD) ? &cpu->ix : &cpu->iy;
+             } while (op == 0xDD || op == 0xFD);
+ 
+-            /* We fetched one non-prefix byte too far: rewind PC/R so the
+-             * next exec_ddfd() re-reads it exactly once. */
+-            cpu->pc--;
+-            cpu->r = (cpu->r & 0x80) | ((cpu->r - 1) & 0x7F);
+-
+-            /* exec_ddfd(last_prefix) accounts for one prefix. Add 4T for
+-             * each older ignored prefix in the collapsed chain. */
+-            return (prefixes - 1) * 4 + exec_ddfd(cpu, last_prefix);
++            /* The terminal opcode is already on the bus. Execute that byte
++             * directly under the last effective prefix; rewinding PC made
++             * the compact core fetch it twice and produced a bus sequence a
++             * real Z80 never generates. */
++            return (prefixes - 1) * 4 +
++                   exec_ddfd_with_opcode(cpu, last_prefix, op);
+         }
+         return 4 + exec_opcode(cpu, op);
+     }
+@@ -1283,6 +1389,12 @@ static int exec_ddfd(Z80 *cpu, uint16_t *ixiy) {
+     return 8; /* Fallthrough for NOP-like cases (LD IXH,IXH etc.) */
+ }
+ 
++Z80_HOT static int exec_ddfd(Z80 *cpu, uint16_t *ixiy) {
++    uint8_t op = FETCH();
++    INC_R();
++    return exec_ddfd_with_opcode(cpu, ixiy, op);
++}
++
+ /* ===================================================================
+  * MAIN OPCODE EXECUTION
+  * ===================================================================
+@@ -1290,7 +1402,7 @@ static int exec_ddfd(Z80 *cpu, uint16_t *ixiy) {
+  * This helper does not fetch the first opcode byte and does not update
+  * cpu->clocks.
+  */
+-static int exec_opcode(Z80 *cpu, uint8_t op) {
++Z80_HOT static int exec_opcode(Z80 *cpu, uint8_t op) {
+     int tstates = 0;
+ 
+     /* Prefixed instructions. */
+@@ -1574,19 +1686,24 @@ static int exec_opcode(Z80 *cpu, uint8_t op) {
+                 break;
+             case 2: /* OUT (n),A -- Output A to port (A<<8 | n). */
+                 { uint8_t port = FETCH();
+-                  OUT((cpu->a << 8) | port, cpu->a);
++                  io_write_at(cpu,
++                              (uint16_t)((cpu->a << 8) | port),
++                              cpu->a, 8u, 1u);
+                 }
+                 tstates = 11;
+                 break;
+             case 3: /* IN A,(n) -- Input from port (A<<8 | n). */
+                 { uint8_t port = FETCH();
+-                  cpu->a = IN((cpu->a << 8) | port);
++                  cpu->a = io_read_at(
++                      cpu, (uint16_t)((cpu->a << 8) | port), 8u, 1u);
+                 }
+                 tstates = 11;
+                 break;
+             case 4: /* EX (SP),HL -- Exchange top of stack with HL. */
+                 { uint16_t tmp = RW(cpu->sp);
+-                  WW(cpu->sp, HL());
++                  uint16_t old_hl = HL();
++                  WB((uint16_t)(cpu->sp + 1u), old_hl >> 8);
++                  WB(cpu->sp, old_hl & 0xFFu);
+                   SET_HL(tmp);
+                 }
+                 tstates = 19;
+@@ -1690,9 +1807,11 @@ static int exec_opcode(Z80 *cpu, uint8_t op) {
+     return tstates;
+ }
+ 
+-int z80_step(Z80 *cpu) {
++Z80_HOT int z80_step_prefetched(Z80 *cpu, uint8_t op) {
+     int tstates;
+ 
++    cpu->m1_fetches = 0u;
++
+     /* EI enables maskable interrupts only after one full subsequent
+      * instruction has completed. */
+     if (cpu->ei_delay)
+@@ -1702,17 +1821,28 @@ int z80_step(Z80 *cpu) {
+     if (cpu->halted) {
+         INC_R();
+         tstates = 4;
++        tstates += (int)cpu->m1_fetches * cpu->m1_wait_tstates;
+         cpu->clocks += tstates;
+         return tstates;
+     }
+ 
+-    uint8_t op = FETCH();
++    cpu->pc++;
+     INC_R();
+-    tstates = exec_opcode(cpu, op);
++    tstates = op == 0x00u ? 4 : exec_opcode(cpu, op);
++    tstates += (int)cpu->m1_fetches * cpu->m1_wait_tstates;
+     cpu->clocks += tstates;
+     return tstates;
+ }
+ 
++Z80_HOT int z80_step(Z80 *cpu) {
++    if (cpu->halted) {
++        return z80_step_prefetched(cpu, 0x00u);
++    }
++
++    return z80_step_prefetched(cpu, RB(cpu->pc));
++}
++
++
+ /* ===================================================================
+  * CPU INITIALIZATION
+  * =================================================================== */
+@@ -1749,6 +1879,8 @@ void z80_init(Z80 *cpu) {
+ int z80_interrupt(Z80 *cpu, uint8_t data) {
+     if (!cpu->iff1 || cpu->ei_delay) return 0;
+ 
++    cpu->m1_fetches = 0u;
++
+     /* Acknowledge the interrupt. If halted, advance PC past the HALT
+      * instruction so that after the ISR returns, execution continues
+      * with the instruction following HALT (not HALT itself). */
+@@ -1770,14 +1902,21 @@ int z80_interrupt(Z80 *cpu, uint8_t data) {
+          * IM 0 opcodes, the post-ack execution timing depends on how the
+          * external device drives subsequent bytes on real hardware. */
+         INC_R();
+-        return exec_opcode(cpu, data) + 2;
++        {
++            uint64_t boundary_clock = cpu->clocks;
++            cpu->clocks = boundary_clock + 2u;
++            int tstates = exec_opcode(cpu, data) + 2;
++            cpu->clocks = boundary_clock;
++            return tstates +
++                (int)cpu->m1_fetches * cpu->m1_wait_tstates;
++        }
+ 
+     case 1:
+         /* IM 1: Always RST 38h. */
+         INC_R();
+         PUSH(cpu->pc);
+         cpu->pc = 0x0038;
+-        return 13;
++        return 13 + (int)cpu->m1_fetches * cpu->m1_wait_tstates;
+ 
+     case 2:
+         /* IM 2: Vectored. Read jump address from (I << 8 | data). */
+@@ -1786,7 +1925,7 @@ int z80_interrupt(Z80 *cpu, uint8_t data) {
+         { uint16_t vector_addr = (cpu->i << 8) | data;
+           cpu->pc = RW(vector_addr);
+         }
+-        return 19;
++        return 19 + (int)cpu->m1_fetches * cpu->m1_wait_tstates;
+ 
+     default:
+         return 0;
+@@ -1797,6 +1936,7 @@ int z80_interrupt(Z80 *cpu, uint8_t data) {
+  * NMI is edge-triggered and cannot be disabled. It always vectors to 0x0066.
+  * IFF1 is saved to IFF2 (so it can be restored by RETN), then IFF1 is reset. */
+ int z80_nmi(Z80 *cpu) {
++    cpu->m1_fetches = 0u;
+     if (cpu->halted) {
+         cpu->halted = 0;
+         cpu->pc++;  /* Skip past HALT */
+@@ -1804,7 +1944,9 @@ int z80_nmi(Z80 *cpu) {
+     cpu->iff2 = cpu->iff1;
+     cpu->iff1 = 0;
+     cpu->ei_delay = 0;
++    /* NMI acknowledge is an M1 cycle even though no opcode byte is read. */
++    INC_R();
+     PUSH(cpu->pc);
+     cpu->pc = 0x0066;
+-    return 11;
++    return 11 + (int)cpu->m1_fetches * cpu->m1_wait_tstates;
+ }
+diff --git a/z80.h b/z80.h
+index 86f31c4..bb2c230 100644
+--- a/z80.h
++++ b/z80.h
+@@ -101,6 +101,15 @@ typedef struct Z80 {
+     /* Total T-states elapsed. The caller can use this for timing. */
+     uint64_t clocks;
+ 
++    /* Optional machine-level wait charged for every M1 cycle.  Generic Z80
++     * users leave this at zero; ColecoVision sets it to one because U8
++     * stretches every opcode/prefix fetch.  m1_fetches is the count for the
++     * instruction currently being executed, while io_clock is the absolute
++     * T-state at which its physical /IORQ strobe begins. */
++    uint8_t m1_wait_tstates;
++    uint32_t m1_fetches;
++    uint64_t io_clock;
++
+     /* Memory read/write callbacks. The void *ctx is passed through
+      * so the host can access its own state (e.g., RAM array). */
+     uint8_t (*mem_read)(void *ctx, uint16_t addr);
+@@ -111,6 +120,10 @@ typedef struct Z80 {
+     uint8_t (*io_read)(void *ctx, uint16_t port);
+     void (*io_write)(void *ctx, uint16_t port, uint8_t val);
+ 
++    /* Optional daisy-chain notification after RETI. Machines without a
++     * daisy-chained interrupt controller leave this null. */
++    void (*reti)(void *ctx);
++
+     /* Opaque context pointer passed to all callbacks. */
+     void *ctx;
+ } Z80;
+@@ -123,6 +136,12 @@ void z80_init(Z80 *cpu);
+  * Also adds that count to cpu->clocks. */
+ int z80_step(Z80 *cpu);
+ 
++/* Execute an instruction whose first opcode byte has already been read from
++ * cpu->pc by the machine layer.  Semantics are identical to z80_step(); this
++ * entry point only avoids fetching that same byte a second time. */
++int z80_step_prefetched(Z80 *cpu, uint8_t op);
++
++
+ /* Request a maskable interrupt. The data byte is used in IM 0 (as the
+  * opcode to execute, typically RST 38h = 0xFF) and IM 2 (as the low
+  * byte of the interrupt vector table address). */

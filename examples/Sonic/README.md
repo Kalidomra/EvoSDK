@@ -1,6 +1,6 @@
 # Sonic the Hedgehog · Master System launcher
 
-[SDK overview](../../README.md) · [ZOT changes](ZOT_CHANGES.md) · [Evo API](../../docs/API.md)
+[SDK overview](../../README.md) · [ZOT changes](ZOT_CHANGES.md) · [Patch](zot-evosd.patch) · [Evo API](../../docs/API.md)
 
 This advanced example builds the native EvoSD application that runs the
 Master System version of Sonic the Hedgehog. The application's Arm code
@@ -13,7 +13,9 @@ the Evo API. Game code and art come from the player's separate ROM.
 2. Obtain [ZOT at the tested revision](https://github.com/antirez/ZOT/tree/1cb85abbbd1b5e00d9e2b7c6c2ab87b3f8c11cf3).
    Place its `z80.c`, `z80.h` and `LICENSE` together outside the SDK. The
    commands below assume that folder is called `ZOT` alongside `EvoSDK`.
-3. Run the following commands from the extracted `EvoSDK` directory.
+3. For the EvoSD core, [apply the patch](#apply-the-evosd-patch) before
+   building. To use stock ZOT, skip that step. Run the following commands
+   from the extracted `EvoSDK` directory.
 
 ```sh
 python evo.py doctor
@@ -30,6 +32,41 @@ you can use in your own projects. It compiles four application source files
 and the external CPU core. `build all` and the desktop preview cover the three
 self-contained examples. This example needs an explicit ZOT directory.
 
+## Apply the EvoSD patch
+
+The optional [zot-evosd.patch](zot-evosd.patch) changes only `z80.c` and
+`z80.h` in the external ZOT folder. It includes ZOT's MIT notice. Start
+with a clean copy of [revision 1cb85ab](https://github.com/antirez/ZOT/tree/1cb85abbbd1b5e00d9e2b7c6c2ab87b3f8c11cf3)
+and keep its `LICENSE`. A downloaded source folder works without a Git
+checkout. The commands require Git and assume `EvoSDK` and `ZOT` are
+sibling folders. Run them from `EvoSDK`.
+
+First check that the patch fits. A successful check produces no output.
+
+```sh
+git -C ../ZOT apply --check ../EvoSDK/examples/Sonic/zot-evosd.patch
+```
+
+If the check succeeds, apply the patch once and rebuild. The example
+detects the new `io_clock` field automatically.
+
+```sh
+git -C ../ZOT apply ../EvoSDK/examples/Sonic/zot-evosd.patch
+python evo.py build Sonic --zot ../ZOT
+```
+
+If the check fails, confirm the revision and folder names. To check whether
+the patch is already applied, use the reverse check below. Run the second
+command only when that check succeeds and you want to restore stock ZOT.
+
+```sh
+git -C ../ZOT apply --reverse --check ../EvoSDK/examples/Sonic/zot-evosd.patch
+git -C ../ZOT apply --reverse ../EvoSDK/examples/Sonic/zot-evosd.patch
+```
+
+Rebuild after switching cores. See the [comparison](ZOT_CHANGES.md#verification)
+for reference sizes and the differences you can expect.
+
 ## Run on EvoSD
 
 Create the following folder on the SD card. Supply your own compatible
@@ -45,7 +82,7 @@ Evo Games/
 Launch the `.evo` file. The loader first opens the ROM next to the application.
 The original launcher also handles firmware-assisted installation when an
 appropriate sidecar exists. The SDK includes no ROM, download sidecar, game
-artwork, compiled launcher or ZOT source. If a download error appears, check
+artwork, compiled launcher or complete ZOT core. If a download error appears, check
 the local folder and filename. A local ROM works without network access.
 
 | Control | Action |
