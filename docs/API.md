@@ -87,6 +87,127 @@ The firmware handles switch release, keyboard, mouse, both controller
 ports and the system navigation sound setting. Games restore their own
 video and audio after resuming.
 
+## FujiNet network and gateway
+
+Native games include `evo_fujinet.h` and call `evo_fn_available(evo)` before
+using the extension. It checks API v2 and the native launch setting
+`EVO_NATIVE_FUJINET`. This reports firmware support even when Wi-Fi is off.
+The [FujiNet example](../examples/FujiNet/main.c) streams a page one block
+per game frame and handles unavailable firmware. The desktop preview is offline.
+
+Use unit 0 or 1 for N1 or N2. The two units have independent sockets, replies,
+JSON documents and working prefixes. Only one HTTP response can stream at a
+time. Opening a second HTTP URL closes the first. The older TCP interface
+reserves unit 1 while open. Close it before claiming unit 1 here, or call
+`evo_fn_reset(evo, 1)` to release the unit to the older interface.
+Exit and fault cleanup release all claimed units. Finish ESP module work
+before accessing FujiNet. Calls are synchronous and can block during DNS,
+connection, HTTP or JSON processing. Keep polling input between calls.
+
+### Connections and reads
+
+| Call | Result |
+| --- | --- |
+| `evo_fn_open(evo, u, url, mode, translation)` | Opens a URL. Use mode 4 for reads or 12 for sockets. Translation 0 is binary, 1 CR, 2 LF, 3 CRLF. |
+| `evo_fn_status(evo, u, &s)` | Fills `EvoFnStatus` with waiting bytes, connected and error. Starts a pending HTTP GET. |
+| `evo_fn_peek(evo, u, &s)` | Same fields without starting a GET. |
+| `evo_fn_read(evo, u, buffer, capacity)` | Returns 1 to 1024 bytes, 0 when empty or -1 on failure. |
+| `evo_fn_write(evo, u, buffer, length)` | Writes 1 to 1023 bytes in a single packet. Returns the length or -1. |
+| `evo_fn_close(evo, u)` | Closes a unit and preserves its working prefix. |
+| `evo_fn_reset(evo, u)` | Clears the unit including its prefix and releases ownership. |
+
+Read queued bytes even when disconnected. A zero read can mean idle.
+Check status for `EVO_FN_OK` (1), `EVO_FN_EOF` (136), `EVO_FN_GENERAL` (144),
+`EVO_FN_DISCONNECTED` (207) or `EVO_FN_PARSE_ERROR` (213). For unknown HTTP
+lengths waiting is an estimate. A failed write may already have reached the
+peer. Do not automatically repeat it.
+
+- TCP clients use `tcp://host:port`. Use `tcp://:port` to listen, call
+  `evo_fn_accept(evo, u)` when a client is pending and
+  `evo_fn_disconnect(evo, u)` to drop the client while keeping the listener.
+  Use listeners only on trusted networks. Telnet URLs provide raw TCP.
+- IPv4 UDP uses `udp://host:port` or `udp://:port`. Each write sends one
+  datagram. Read with enough capacity to avoid truncating the datagram.
+  After receiving, `evo_fn_udp_peer(evo, u, peer)` fills a 256-byte char
+  array with the sender's address and port. A bound socket replies to the
+  last sender unless `evo_fn_udp_destination(evo, u, "N:host:port")` sets a target.
+- HTTP and HTTPS are deferred GETs. **The FujiNet compatibility client does
+  not verify server certificates.** Use only public, untrusted data. Keep
+  credentials and private information out of URLs and payloads. Avoid using
+  responses as executable code or update packages. HTTP status codes are
+  not returned by this interface. POST, custom headers and raw TLS sockets
+  are unavailable.
+- Set a base URL with `evo_fn_prefix(evo, u, url)` to open relative paths.
+  Pass an empty string to clear it.
+
+### Query a JSON document
+
+Parse before reading any body bytes. The ESP parser is limited to 512 KiB
+and available heap. Use small documents. Query results are text and have
+no guaranteed NUL terminator. Drain a result before the next query.
+
+```c
+/* Replace the URL with a server returning {"player":{"score":42}}. */
+if (evo_fn_open(evo, 0, "http://192.168.1.42/score.json", 4, 0)) {
+    char score[16];
+    if (evo_fn_json_parse(evo, 0) && evo_fn_json_query(evo, 0, "/player/score")) {
+        int n = evo_fn_read(evo, 0, score, sizeof score - 1);
+        if (n > 0) {
+            score[n] = 0;
+            evo_text(2, 8, score);
+        }
+    }
+    evo_fn_close(evo, 0);
+}
+```
+
+### Device packets and gateway
+
+`evo_fn_command(evo, u, packet, size)` sends a 1 to 1024 byte binary command.
+The first byte selects the operation. A negative return indicates failure.
+For N1/N2 the result bits are 1 data ready, 2 connected, 4 device error,
+8 client pending. Read replies using `evo_fn_read`. Use the helpers above
+for ordinary operations. This is EvoSD's supported FujiNet subset.
+
+| Command byte | Remaining bytes |
+| --- | --- |
+| O, W, C, S | Mode + translation + URL, write payload, close, or queue four status bytes |
+| A, c, r, D | Accept, disconnect, queue UDP peer, or set UDP destination |
+| comma, 0 (ASCII) | Set prefix or queue current prefix |
+| M, T, L, E | Mode byte, translation byte, one or two EOL bytes, or queue error |
+| 0xFC, P, Q | Parser mode 1 selects JSON, parse, query with JSON pointer |
+| 0xFB | Selector 0 and flags or selector 1 and EOL byte |
+
+Use `evo_fn_gateway(evo, packet, size, out, capacity)` for ESP gateway unit
+15. It returns -1 on failure, 0 for no reply or the exact byte count.
+Pass NULL and zero for commands with no reply. For example, send one byte
+0xBB and provide 37 bytes for a terminated UUID. For multi-step operations,
+reset with `evo_fn_reset(evo, EVO_FN_GATEWAY)` before starting a new job.
+Counts are little-endian. Append packets contain opcode, 16-bit length and
+data. Read packets contain opcode and 16-bit requested length (1 to 1024).
+
+| Service | Command bytes (hex) |
+| --- | --- |
+| UUID / random | BB for a UUID, D3 for four random bytes |
+| Base64 | D0 append, CF encode, CE size, CD read. CC append, CB decode, CA size, C9 read |
+| Digest | C8 append, C7 compute and clear or C3 compute and retain input. Algorithm byte 0 MD5, 1 SHA1, 2 SHA256, 3 SHA512. C6 size or C5 read with format byte 0 binary or 1 hex. C2 clear |
+| QR | BC append, BD version + error correction + zero, BE render mode and return size, BF read |
+
+`evo_fn_time(evo, &time)` fills an `EvoFnTime` with ESP local time after clock
+sync. The year is `100 * time.century + time.year`. `evo_fn_adapter(evo, &info)`
+returns the cached radio flag, Wi-Fi status (3 connected, 6 disconnected)
+and IP in `EvoFnAdapter`. Use `evo_fn_appkey(evo, creator, app, key, data, n, write)`
+for 0 to 64 binary bytes in an app-relative file. Creator must be nonzero.
+True replaces the file, false reads up to n bytes. The return is a byte count
+or -1. Keep games in separate folders. AppKeys follow the normal game save
+rules and are separate from the ADAM key store.
+
+Firmware retains control of credentials, mounts, configuration and reboot.
+Use the SDK filesystem for permitted TNFS/FTP launch-folder access.
+This API does not emulate disk slots, printers, external buses or other
+hardware peripherals.
+
+
 ## FujiNet TCP
 
 Check `EVO_API_FLAG_FUJINET_TCP` before accessing the appended `tcp_open`,

@@ -56,6 +56,13 @@ enum { EVO_IGM_MAIN, EVO_IGM_SAVE, EVO_IGM_LOAD, EVO_IGM_CONTROLS,
 #define EVO_NATIVE_IGM_BASIC 1u
 #define EVO_NATIVE_ESP_MODULE (1u << 2)
 #define EVO_NATIVE_ADAM_KEYBOARD (1u << 3)
+#define EVO_NATIVE_FUJINET (1u << 4)
+enum { EVO_FN_COMMAND, EVO_FN_READ, EVO_FN_STATUS, EVO_FN_PEEK, EVO_FN_RESET,
+       EVO_FN_TIME, EVO_FN_ADAPTER };
+typedef struct { uint8_t century, year, month, day, hour, minute, second; } EvoFnTime;
+typedef struct { uint8_t enabled, status; char ip[20]; } EvoFnAdapter;
+#define EVO_FN_PACKET_MAX 1024u
+#define EVO_FN_GATEWAY 15u
 /* NABU-only launch_settings capability. Only the fixed cycle IDs are exposed. */
 #define EVO_NABU_NETWORK (1u << 16)
 #define EVO_NABU_STORE (1u << 17)
@@ -482,6 +489,11 @@ typedef struct {
     uint32_t (*esp_module)(uint32_t action, uint32_t arg, void *buffer, uint32_t size);
     /* Optional, native apps only. Enable before the first poll. */
     bool (*enable_adam_keyboard)(void);
+    /* Reserved emulator fields. Keep the same offsets as the firmware. */
+    char vic20_pick_label[21];
+    bool (*vdp_write_checked)(uint16_t address, const uint8_t *data, uint16_t length);
+    /* Native apps with EVO_NATIVE_FUJINET. See evo_fujinet.h. */
+    int32_t (*fujinet)(uint32_t action, uint32_t unit, void *packet, uint32_t size);
 } EvoAPI_t;
 
 /* Controller and Bluetooth polling never require this call. The opt-in

@@ -67,6 +67,10 @@ def check_lcd():
 def run():
     if not __debug__:
         raise ValueError("Run the tests without Python optimization.")
+    net = Game("FujiNet")
+    assert net.step() and "API UNAVAILABLE" in net.row(12)
+    assert net.step(64) and not net.step(arm=True)
+    print("FujiNet passed offline preview and exit")
     check_lcd()
     hello = Game("HelloEvo")
     assert hello.step() and "EVO SDK" in hello.row(4)

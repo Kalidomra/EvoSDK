@@ -2,13 +2,50 @@
 
 [Overview](../README.md) · [Game guide](GUIDE.md) · [API reference](API.md)
 
+## LAN deployment
+
+Connect the PC and EvoSD to the same trusted LAN. Leave the console at the
+local SD browser with no prompt open. The SDK uses HTTP on port 8765.
+Use firmware with LAN launch and streamed upload support. No desktop
+application or Python package installation is needed.
+
+```sh
+python evo.py run HelloEvo --ip 192.168.1.42 --replace
+python evo.py upload MyGame --ip 192.168.1.42
+python evo.py launch MyGame --ip 192.168.1.42
+python evo.py run build/Starter.evo --ip 192.168.1.42
+python evo.py upload art.dat --dest "/Evo Games/MyGame/art.dat" --ip 192.168.1.42
+python evo.py launch "/ColecoVision/Test.col" --ip 192.168.1.42
+```
+
+Each line is independent. Replace the example address or set
+`$env:EVOSD_IP = '192.168.1.42'` in PowerShell and omit `--ip`.
+Return to the browser before another transfer.
+
+- **run** builds a named project, uploads it and requests launch. Pass an
+  existing file instead to skip compilation. **upload** stops after saving.
+- **launch** starts the copy already on SD by project name or absolute SD path.
+- Project binaries go to `/Evo Games/NAME/NAME.evo`. Prebuilt Evo files use
+  their filename stem for the folder. ColecoVision .rom, .bin and .col files
+  default to `/ColecoVision/`. Use `--dest` for a different absolute filename.
+  Missing parent folders are created. Upload any sibling assets separately.
+- Use `--replace` for repeat builds. Without it an existing file is preserved.
+  Only the specified file is replaced. Keep saves separate from build outputs.
+- Exit code zero means the SD commit or launch request was acknowledged.
+  Check the TV for actual gameplay. A failure returns nonzero. If the connection
+  drops after a commit or launch request, check the card or console before retrying.
+  If the binary was saved, use **launch** without uploading again.
+
+For a smoke test, run HelloEvo, verify its marker responds to input and return
+to the browser. Repeat with **launch** and confirm that no build is needed.
+
 ## Development checks
 
 | Command from the SDK root | Expected result |
 | --- | --- |
 | `python evo.py doctor` | Prints the path and version of Arm GCC and objcopy |
 | `python native.py build/Starter.evo -- -std=c11 -Os starter.c` | Builds a standalone raw API application with its own entry point |
-| `python evo.py build all` | Produces five raw binaries and verifies the ELF target, Thumb entry and binary size |
+| `python evo.py build all` | Produces six raw binaries and verifies the ELF target, Thumb entry and binary size |
 | `python evo.py build Sonic --zot ../ZOT` | Builds the separate [SMS launcher example](../examples/Sonic/README.md) using an external CPU core |
 | `python evo.py test` | Runs the example C loops against simulated input and video memory, including all six puzzles |
 | `python evo.py preview GlowGrid` | Opens a desktop window with the first puzzle |
@@ -48,6 +85,11 @@ Test on each intended host and record the firmware version and host type.
    Disable LCD and relaunch. Both TV displays should still respond.
 5. Try the firmware menu, resume play and return to the browser.
    Check the display and sound after returning.
+6. With Wi-Fi enabled, run `python evo.py run FujiNet --ip 192.168.1.42`
+   using your device address. Fire requests a public page from example.com.
+   Check for a nonzero byte count and DONE. Repeat, exit with Arm, and
+   relaunch to check cleanup. The offline preview should say API UNAVAILABLE.
+   See [FujiNet network and gateway](API.md#fujinet-network-and-gateway).
 
 ## Common problems
 

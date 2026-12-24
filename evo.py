@@ -1,5 +1,6 @@
 """Build a bare-metal EvoSD game using Python 3.9+ and Arm GNU Toolchain."""
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -7,7 +8,7 @@ import sys
 
 from native import ROOT, VERSION, compile_image, configure, tool
 
-EXAMPLES = ("HelloEvo", "StarCatch", "GlowGrid", "LCDMeter", "LCDCanvas")
+EXAMPLES = ("HelloEvo", "StarCatch", "GlowGrid", "LCDMeter", "LCDCanvas", "FujiNet")
 NATIVE_EXAMPLES = ("Sonic",)
 COMMON = ["-std=c11", "-Wall", "-Wextra", ROOT / "runtime/evo.c"]
 
@@ -49,6 +50,15 @@ def main():
     builder.add_argument("name")
     builder.add_argument("options", nargs=argparse.REMAINDER, help="native example build options")
     sub.add_parser("new", help="copy HelloEvo to projects/NAME").add_argument("name")
+    for command, help_text in (("run", "upload and launch a project or file"),
+                               ("upload", "send a project or file to SD"),
+                               ("launch", "start a project or absolute SD path already on SD")):
+        deploy = sub.add_parser(command, help=help_text)
+        deploy.add_argument("target", help="project names build first for run and upload")
+        deploy.add_argument("--ip", default=os.getenv("EVOSD_IP"), help="EvoSD IPv4 address (or EVOSD_IP)")
+        if command != "launch":
+            deploy.add_argument("--dest", help="absolute SD filename, including extension")
+            deploy.add_argument("--replace", action="store_true", help="allow replacing an existing file")
     preview_cmd = sub.add_parser("preview", help="play a trusted project on this computer")
     preview_cmd.add_argument("name")
     preview_cmd.add_argument("--lcd", choices=("on", "basic", "off"), default="on",
@@ -65,6 +75,11 @@ def main():
         folder.mkdir(parents=True)
         shutil.copyfile(project("HelloEvo") / "main.c", folder / "main.c")
         print(f"Edit {folder / 'main.c'}\nBuild with: python evo.py build {args.name}")
+    elif args.command in ("run", "upload", "launch"):
+        from tools.deploy import deploy
+        if not args.ip:
+            parser.error("supply --ip or set EVOSD_IP")
+        deploy(args, build, project)
     elif args.command == "native":
         if not args.arguments:
             native.error("supply your sources after the output filename")

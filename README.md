@@ -39,9 +39,10 @@ You can also rebuild the examples from the included source.
 | [Glow Grid](examples/GlowGrid/main.c) | Tap directions to choose a bulb. Fire toggles it and its neighbors. Turn them all off. | Six puzzles, bit masks and sprite priority |
 | [LCD Meter](examples/LCDMeter/main.c) | Adjust power with Left and Right. Fire resets to 50%. | LCD text, fills and an eight-row gradient using 5 KiB |
 | [LCD Canvas](examples/LCDCanvas/main.c) | Move the sun with Left and Right. Fire toggles night. | A full RGB565 framebuffer, a bitmap and a single pixel |
+| [FujiNet](examples/FujiNet/main.c) | Enable Wi-Fi. Press Fire to fetch a public page. | [Network channels](docs/API.md#fujinet-network-and-gateway), status and streamed reads |
 
 Use controller 1. **Fire** is the left button. **Arm** is the right button
-and returns to the browser in these five examples.
+and returns to the browser in these six examples.
 
 ## Advanced example · Sonic the Hedgehog
 
@@ -81,6 +82,23 @@ On Windows, `Create Project.bat` creates a project and `Build Examples.bat`
 compiles the examples. In VS Code, open the SDK root and use **Ctrl+Shift+B**,
 then enter the project name or `all`.
 
+## Build, upload and launch over Wi-Fi
+
+Leave EvoSD in the local SD browser on a trusted network. Use main firmware
+with LAN launch support and ESP32 firmware with streamed SD uploads.
+Replace the example IP with your cartridge's address.
+
+```sh
+python evo.py run MyGame --ip 192.168.1.42
+```
+
+This builds the project, creates its SD folder, saves the binary at
+`/Evo Games/MyGame/MyGame.evo` and requests launch. On the next build,
+add `--replace` to overwrite that file. Return to the browser between runs.
+The SDK connects directly using Python 3.9+ and needs no Commander, WinFsp
+or mapped drive. See [upload and launch options](docs/TESTING.md#lan-deployment)
+for prebuilt games, assets and scripts.
+
 ## Try a game on your computer
 
 The optional preview needs **desktop GCC or Clang** and Python with Tk.
@@ -100,7 +118,7 @@ text and sprites. A second panel appears when the game draws on the LCD.
 The footer flashes for sound. See [preview limits](docs/TESTING.md)
 before using advanced firmware calls.
 
-## Build the five self-contained examples
+## Build all six examples
 
 ```sh
 python evo.py build all
