@@ -10,8 +10,9 @@ Use firmware with LAN launch and streamed upload support. No desktop
 application or Python package installation is needed.
 
 ```sh
-python evo.py run HelloEvo --ip 192.168.1.42 --replace
+python evo.py run HelloEvo --ip 192.168.1.42
 python evo.py upload MyGame --ip 192.168.1.42
+python evo.py upload MyGame --ip 192.168.1.42 --replace
 python evo.py launch MyGame --ip 192.168.1.42
 python evo.py run build/Starter.evo --ip 192.168.1.42
 python evo.py upload art.dat --dest "/Evo Games/MyGame/art.dat" --ip 192.168.1.42
@@ -23,14 +24,16 @@ Each line is independent. Replace the example address or set
 Return to the browser before another transfer.
 
 - **run** builds a named project, uploads it and requests launch. Pass an
-  existing file instead to skip compilation. **upload** stops after saving.
+  existing file to skip compilation. Both forms automatically replace the
+  destination file, including a custom `--dest`. Check that path before running.
+- **upload** stops after saving. If the destination exists, the command fails
+  and preserves the file unless you specify `--replace`.
 - **launch** starts the copy already on SD by project name or absolute SD path.
 - Project binaries go to `/Evo Games/NAME/NAME.evo`. Prebuilt Evo files use
   their filename stem for the folder. ColecoVision .rom, .bin and .col files
   default to `/ColecoVision/`. Use `--dest` for a different absolute filename.
   Missing parent folders are created. Upload any sibling assets separately.
-- Use `--replace` for repeat builds. Without it an existing file is preserved.
-  Only the specified file is replaced. Keep saves separate from build outputs.
+- Only the destination file is replaced. Keep saves separate from build outputs.
 - Exit code zero means the SD commit or launch request was acknowledged.
   Check the TV for actual gameplay. A failure returns nonzero. If the connection
   drops after a commit or launch request, check the card or console before retrying.

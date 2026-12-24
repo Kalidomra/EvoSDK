@@ -50,15 +50,17 @@ def main():
     builder.add_argument("name")
     builder.add_argument("options", nargs=argparse.REMAINDER, help="native example build options")
     sub.add_parser("new", help="copy HelloEvo to projects/NAME").add_argument("name")
-    for command, help_text in (("run", "upload and launch a project or file"),
+    for command, help_text in (("run", "upload and launch a project or file, replacing the SD target automatically"),
                                ("upload", "send a project or file to SD"),
                                ("launch", "start a project or absolute SD path already on SD")):
-        deploy = sub.add_parser(command, help=help_text)
+        deploy = sub.add_parser(command, help=help_text, description=help_text)
         deploy.add_argument("target", help="project names build first for run and upload")
         deploy.add_argument("--ip", default=os.getenv("EVOSD_IP"), help="EvoSD IPv4 address (or EVOSD_IP)")
         if command != "launch":
             deploy.add_argument("--dest", help="absolute SD filename, including extension")
-            deploy.add_argument("--replace", action="store_true", help="allow replacing an existing file")
+            # Accept the old run --replace spelling for existing scripts.
+            deploy.add_argument("--replace", action="store_true", default=command == "run",
+                                help="allow replacing an existing file" if command == "upload" else argparse.SUPPRESS)
     preview_cmd = sub.add_parser("preview", help="play a trusted project on this computer")
     preview_cmd.add_argument("name")
     preview_cmd.add_argument("--lcd", choices=("on", "basic", "off"), default="on",

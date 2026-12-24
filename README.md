@@ -93,8 +93,13 @@ python evo.py run MyGame --ip 192.168.1.42
 ```
 
 This builds the project, creates its SD folder, saves the binary at
-`/Evo Games/MyGame/MyGame.evo` and requests launch. On the next build,
-add `--replace` to overwrite that file. Return to the browser between runs.
+`/Evo Games/MyGame/MyGame.evo` and requests launch. Return to the browser
+and repeat the same command after each edit. `run` automatically replaces
+the previous binary. Separate saves and assets stay in place.
+
+To copy a file without launching it, use `upload`. It preserves existing
+files unless you add `--replace`.
+
 The SDK connects directly using Python 3.9+ and needs no Commander, WinFsp
 or mapped drive. See [upload and launch options](docs/TESTING.md#lan-deployment)
 for prebuilt games, assets and scripts.
