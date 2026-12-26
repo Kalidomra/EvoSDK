@@ -67,6 +67,12 @@ def check_lcd():
 def run():
     if not __debug__:
         raise ValueError("Run the tests without Python optimization.")
+    flash = Game("FlashDemo")
+    assert flash.step() and "DESKTOP PREVIEW" in flash.row(3)
+    assert next(flash.sprites())[0] == 120 and "0001" in flash.row(15)
+    assert flash.step(2) and next(flash.sprites())[0] == 121
+    assert not flash.step(arm=True)
+    print("FlashDemo passed sprite, frame counter and exit in desktop preview")
     net = Game("FujiNet")
     assert net.step() and "API UNAVAILABLE" in net.row(12)
     assert net.step(64) and not net.step(arm=True)

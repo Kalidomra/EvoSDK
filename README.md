@@ -11,6 +11,45 @@ no signing key, firmware build or Z80 code.
 
 [First game](docs/GUIDE.md) · [API reference](docs/API.md) · [Test checklist](docs/TESTING.md) · [License](LICENSE)
 
+## PICO9918 graphics
+
+For 128 KiB of VRAM, select **Base VDP → V9938L** in the PICO9918
+configurator, save and power-cycle the console. The board needs the
+V9938-capable firmware image. A game can choose graphics modes after boot.
+It cannot change the board's configured base. On the TMS9918A base,
+PicoTest skips the V9938 tests even if the F18A test succeeds.
+
+Build [PicoTest](PicoTest.c) from the SDK root and run it from the local
+SD browser. Substitute your EvoSD address.
+
+```sh
+python native.py build/PicoTest.evo -- -std=c11 -Os PicoTest.c
+python evo.py run build/PicoTest.evo --ip 192.168.1.42
+```
+
+The [PICO9918 guide](docs/PICO9918.md) covers detection, R14 bank
+selection, partial updates, bitmap commands and F18A graphics.
+[Hardware results](docs/PICO9918.md#hardware-results) include byte
+readback and timings for a 32 KiB frame and a 384-byte update.
+
+See [SDK changes](docs/CHANGES.md) for flash builds, FujiNet and LAN deployment.
+
+## Run an engine from the 1 MiB flash bank
+
+Use the [two-stage flash build](docs/FLASH.md) for a larger engine. The SDK
+creates a small RAM launcher and an executable flash payload. Code and
+constants stay in Bank 2, leaving 444 KiB of RAM for mutable engine state.
+You can also cache the first part of a large data file and stream the rest.
+
+```sh
+python evo.py new MyEngine --flash
+python evo.py build MyEngine
+python evo.py run MyEngine --ip 192.168.1.42
+```
+
+`run` builds and transfers the matching files together. The first launch
+replaces the shared game cache. Keep power on during installation.
+
 ## Bring your own engine
 
 The [direct I/O build](NATIVE.md) lets you own startup, timing, display,
@@ -40,9 +79,10 @@ You can also rebuild the examples from the included source.
 | [LCD Meter](examples/LCDMeter/main.c) | Adjust power with Left and Right. Fire resets to 50%. | LCD text, fills and an eight-row gradient using 5 KiB |
 | [LCD Canvas](examples/LCDCanvas/main.c) | Move the sun with Left and Right. Fire toggles night. | A full RGB565 framebuffer, a bitmap and a single pixel |
 | [FujiNet](examples/FujiNet/main.c) | Enable Wi-Fi. Press Fire to fetch a public page. | [Network channels](docs/API.md#fujinet-network-and-gateway), status and streamed reads |
+| [FlashDemo](examples/FlashDemo/main.c) | Move the diamond with Left and Right. | Flash code, a sprite stored in flash and mutable RAM state |
 
 Use controller 1. **Fire** is the left button. **Arm** is the right button
-and returns to the browser in these six examples.
+and returns to the browser in these seven examples.
 
 ## Advanced example · Sonic the Hedgehog
 
@@ -95,7 +135,7 @@ python evo.py run MyGame --ip 192.168.1.42
 This builds the project, creates its SD folder, saves the binary at
 `/Evo Games/MyGame/MyGame.evo` and requests launch. Return to the browser
 and repeat the same command after each edit. `run` automatically replaces
-the previous binary. Separate saves and assets stay in place.
+the previous binary and its generated flash companions. Other files stay in place.
 
 To copy a file without launching it, use `upload`. It preserves existing
 files unless you add `--replace`.
@@ -123,15 +163,15 @@ text and sprites. A second panel appears when the game draws on the LCD.
 The footer flashes for sound. See [preview limits](docs/TESTING.md)
 before using advanced firmware calls.
 
-## Build all six examples
+## Build all seven examples
 
 ```sh
 python evo.py build all
 ```
 
 Each output is in `build/<name>/<name>.evo`. The `.elf` beside it is for
-inspection on your computer. Only the `.evo` and your own game assets go on
-the SD card.
+inspection on your computer. Copy the `.evo`, any matching `.evx` and `.evd`,
+and your own game assets into the same game folder on SD.
 
 **Distribution** — The SDK and examples use the [MIT License](LICENSE).
 You may make and sell games. Include the copyright and permission notice

@@ -58,7 +58,19 @@ python ../EvoSDK/native.py build/MyApp.evo -- -std=gnu11 -O2 -Ivendor main.c vid
   firmware APIs. Standard desktop filesystem, graphics and audio drivers
   cannot access hardware directly from the cartridge.
 
-## Entry contract
+## Run a native engine from Bank 2
+
+```sh
+python native.py --flash build/Engine.evo -- -std=c11 -Os starter.c
+python evo.py run build/Engine.evo --ip 192.168.1.42
+```
+
+Keep your own `_start(api)`. The SDK supplies a RAM launcher and an XIP
+entry stub that initializes writable data and clears BSS before calling
+your entry. See [flash builds](docs/FLASH.md) for the linker map, heap,
+asset streaming and native build options.
+
+## RAM-only entry contract
 
 Export `void _start(const EvoAPI_t *api)` in `.text.entry` or the legacy
 `.text.main` section. Export exactly one entry. Include `evo_api.h`. Check
@@ -87,6 +99,14 @@ Check feature flags before reading optional fields. Some table entries are
 specific to particular firmware launch contexts. An installed firmware build
 determines which extensions are available. See the [API reference](docs/API.md)
 for file access, video streams, audio, expansion I/O, LCD, networking and limits.
+
+## PICO9918 direct I/O
+
+Include [evo_pico9918.h](include/evo_pico9918.h) and pass your entry
+point's API pointer to `evo_pico_open`. Check `evo_pico_v9938` before
+using R14 or the bitmap command engine. The board's base is selected in
+the configurator. See the [setup and transfer examples](docs/PICO9918.md)
+and [PicoTest source](PicoTest.c) for a complete native application.
 
 ## Use your own build system
 

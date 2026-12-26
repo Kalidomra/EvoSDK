@@ -5,9 +5,14 @@ import sys
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from evo import ROOT, EXAMPLES, build
+from tools.flash import bundle
 
 FILES = (
+    "include/evo_flash.h", "runtime/flash.ld", "runtime/flash_entry.c",
+    "runtime/bootstrap.ld", "runtime/bootstrap.c", "tools/flash.py",
+    "examples/FlashDemo/flash.json", "docs/FLASH.md",
     "LICENSE", "native.py", "starter.c", "docs/API.md", "NATIVE.md",
+    "include/evo_pico9918.h", "docs/PICO9918.md", "docs/CHANGES.md", "PicoTest.c", "tools/test_pico9918.c",
     "include/evo_api.h", "include/evo_esp.h", "include/evo_lcd.h", "runtime/evo.ld",
     ".gitattributes", ".gitignore", ".vscode/tasks.json", "Build Examples.bat", "Create Project.bat",
     "README.md", "AGENTS.md", "evo.py", "docs/GUIDE.md",
@@ -42,6 +47,8 @@ def main():
     subprocess.run([sys.executable, ROOT / "evo.py", "test"], check=True)
     subprocess.run([sys.executable, "native.py", "build/Starter.evo", "--",
                     "-std=c11", "-Os", "starter.c"], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "native.py", "build/PicoTest.evo", "--",
+                    "-std=c11", "-Os", "PicoTest.c"], cwd=ROOT, check=True)
     entries = {}
     for name in FILES:
         path = ROOT / name
@@ -51,8 +58,9 @@ def main():
         if name.endswith(".bat"):
             data = data.replace("\n", "\r\n")
         entries[name] = data.encode("utf-8")
-    games = {f"SD/Evo Games/{name}/{name}.evo": build(name).read_bytes()
-             for name in EXAMPLES}
+    games = {f"SD/Evo Games/{name}/{file.name}": file.read_bytes()
+             for name in EXAMPLES for file in bundle(build(name))}
+    games["SD/Evo Games/PicoTest/PicoTest.evo"] = (ROOT / "build/PicoTest.evo").read_bytes()
     out = ROOT / "dist"
     out.mkdir(exist_ok=True)
     print(archive(out / "EvoSDK.zip", {**entries, **games}))

@@ -3,6 +3,7 @@ from contextlib import closing, suppress
 from http.client import HTTPConnection, HTTPException
 from ipaddress import IPv4Address
 from pathlib import Path
+from tools.flash import bundle
 import re
 import secrets
 import struct
@@ -43,11 +44,15 @@ def upload(send, source, path, replace):
 
 
 def transfer(http, source, path, launch, replace):
+    files = bundle(source) if source else []
+    if len(files) > 1 and path.rsplit("/", 1)[-1] != source.name:
+        raise ValueError("Keep the flash build's original filename when using --dest")
     http.request("GET", "/v1/status")
     response = http.getresponse()
     response.read()
     device = response.getheader("X-EvoSD-Id", "")
-    if response.status != 200 or not re.fullmatch("[a-fA-F0-9]{12}", device):
+    # Current firmware returns status in the headers with an empty 204 reply.
+    if response.status not in (200, 204) or not re.fullmatch("[a-fA-F0-9]{12}", device):
         raise OSError("Expected an EvoSD with current LAN firmware")
     if response.getheader("X-EvoSD-Mode") != "menu":
         raise OSError("Return to the local EvoSD browser")
@@ -76,7 +81,10 @@ def transfer(http, source, path, launch, replace):
             except SDRequestError as error:
                 if error.detail != "SD card returned FatFs error 8.":
                     raise
-        upload(send, source, path, replace)
+        # Commit dependencies first. Never launch after a partial transfer.
+        for item in files:
+            target = path if item == source else path.rsplit("/", 1)[0] + "/" + item.name
+            upload(send, item, target, replace)
     if launch:
         send(16, path, 1)
         print(f"Launch accepted: {path}")

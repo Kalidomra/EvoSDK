@@ -57,6 +57,8 @@ enum { EVO_IGM_MAIN, EVO_IGM_SAVE, EVO_IGM_LOAD, EVO_IGM_CONTROLS,
 #define EVO_NATIVE_ESP_MODULE (1u << 2)
 #define EVO_NATIVE_ADAM_KEYBOARD (1u << 3)
 #define EVO_NATIVE_FUJINET (1u << 4)
+#define EVO_NATIVE_PICO_IO (1u << 5) /* checked writes and extended register policy */
+#define EVO_NATIVE_V9938 (1u << 6) /* base VDP, independent of F18A unlock */
 enum { EVO_FN_COMMAND, EVO_FN_READ, EVO_FN_STATUS, EVO_FN_PEEK, EVO_FN_RESET,
        EVO_FN_TIME, EVO_FN_ADAPTER };
 typedef struct { uint8_t century, year, month, day, hour, minute, second; } EvoFnTime;
@@ -491,6 +493,7 @@ typedef struct {
     bool (*enable_adam_keyboard)(void);
     /* Reserved emulator fields. Keep the same offsets as the firmware. */
     char vic20_pick_label[21];
+    /* Also available to native apps with EVO_NATIVE_PICO_IO. */
     bool (*vdp_write_checked)(uint16_t address, const uint8_t *data, uint16_t length);
     /* Native apps with EVO_NATIVE_FUJINET. See evo_fujinet.h. */
     int32_t (*fujinet)(uint32_t action, uint32_t unit, void *packet, uint32_t size);

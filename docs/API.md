@@ -233,7 +233,8 @@ The firmware owns all physical Z80/VDP transport. Applications use
 | --- | --- |
 | `vdp_init_text()` | Initializes Graphics II with three font banks, a 32 by 24 name table at `0x1800`, 16 by 16 sprites, patterns at `0x3800` and sprite attributes at `0x3b00`. |
 | `vdp_write(address, bytes, length)` | Write one contiguous VRAM range wholly inside `0x0000` through `0x3fff`. |
-| `vdp_write_reg(reg, value)` | Set a VDP register from 0 through 7. |
+| `vdp_write_checked(address, bytes, length)` | Native games must check `EVO_NATIVE_PICO_IO` before accessing this callback. Returns transport completion for a range inside one 16 KiB bank. Use [linear writes](PICO9918.md#update-only-changed-bytes) to cross banks. |
+| `vdp_write_reg(reg, value)` | Set R0-R7 on every VDP. Native PICO I/O also accepts guarded six-bit register numbers for the active layer. |
 | `vdp_set_write_addr(address)` | Set a VRAM write address, then use `vdp_write_data(value)` or `vdp_write_data_run(bytes, length)`. |
 | `commit_frame(video_bytes, audio_bytes)` | Wait for the frame clock, then process the submitted stream lengths. Zero lengths are valid. |
 | `commit_vdp_nowait(video_bytes)` | Submit video without waiting for the frame clock. The transfer itself still takes time. |
@@ -279,6 +280,11 @@ success or -1 on failure. `port_out` returns a boolean.
 | `EVO_API_FLAG_SGM` | EvoSD detected SGM RAM or AY hardware on ColecoVision. |
 | `EVO_API_FLAG_SGM_AY` | OUT to `EVO_PORT_SGM_AY_SELECT` ($50) selects an AY sound register 0–13. OUT to `EVO_PORT_SGM_AY_WRITE` ($51) writes it, and IN from `EVO_PORT_SGM_AY_READ` ($52) reads it back. Select a register again after `psg_mute()`. |
 | `EVO_API_FLAG_PICO9918` | IN and OUT on `EVO_PORT_PICO9918_DATA` ($BE) and `EVO_PORT_PICO9918_CTRL` ($BF) give access to Pico9918 graphics, VRAM, palette, and status. |
+
+See [PICO9918 graphics](PICO9918.md) for the native capability checks,
+V9938L and F18A APIs, command engine, banked reads and checked writes.
+A V9938 base can be available even when F18A identification is blocked.
+Use `evo_pico_open` to check both cases.
 
 Send consecutive low and high control bytes to $BF. EvoSD buffers the first
 byte and writes the complete pair together. Reading $BF discards an unfinished
@@ -434,6 +440,10 @@ open files.
 should use `commit_frame()`.
 
 ## Application flash / asset cache
+
+The [flash build guide](FLASH.md) covers automatic launcher generation,
+engine linking, cache installation and split flash/SD reads. Use the
+callbacks below directly only when providing your own launcher.
 
 Bank 2 (`0x08100000`) is a firmware-managed 1 MiB single-slot application
 payload. The final 256 bytes are firmware metadata and an atomic commit, so an
@@ -687,12 +697,16 @@ performing input, video, audio, file, LCD, timing, or Bank-2 work.
 The sandbox is open to every developer and accepts unsigned apps. It relies on
 MPU/SVC confinement and structural validation.
 
-App images and static BSS are limited to the first 448 KiB of AXI SRAM
+Ordinary RAM-only images and static BSS are limited to the first 448 KiB of AXI SRAM
 (`0x24000000`-`0x2406ffff`). Use the current linker scripts. A custom `_sbrk`
 may extend only through `0x24076fff` (28 KiB heap). The final 36 KiB is
 reserved for a protected 1 KiB exception-vector proxy (`0x24077000`-`0x240773ff`),
 a ~31 KiB application stack (`0x24077400`-`0x2407efff`, `PSP` top at
 `0x2407eff0`), and the 4 KiB API gateway (`0x2407f000`-`0x2407ffff`).
+
+The [two-stage linker](../runtime/flash.ld) reserves the first 32 KiB for
+the launcher. Engine data, BSS and heap share the next 444 KiB, ending
+before the same protected vector region.
 
 File access is relative to the directory containing the `.evo`. Local SD-root
 apps intentionally receive no file handles so they cannot modify root

@@ -10,6 +10,8 @@ __pycache__/
 *.dll
 *.dylib
 *.evo
+*.evx
+*.evd
 *.sms
 *.romlink
 /examples/Sonic/ZOT/

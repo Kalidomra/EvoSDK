@@ -6,9 +6,9 @@ import shutil
 import subprocess
 import sys
 
-from native import ROOT, VERSION, compile_image, configure, tool
+from native import ROOT, VERSION, compile_image, compile_native, configure, tool
 
-EXAMPLES = ("HelloEvo", "StarCatch", "GlowGrid", "LCDMeter", "LCDCanvas", "FujiNet")
+EXAMPLES = ("HelloEvo", "StarCatch", "GlowGrid", "LCDMeter", "LCDCanvas", "FujiNet", "FlashDemo")
 NATIVE_EXAMPLES = ("Sonic",)
 COMMON = ["-std=c11", "-Wall", "-Wextra", ROOT / "runtime/evo.c"]
 
@@ -33,9 +33,11 @@ def sources(name):
 
 def build(name):
     src = sources(name)
+    from tools.flash import project_options
     return compile_image(ROOT / "build" / name / (name + ".evo"),
                          [*COMMON, "-Os", "-ffreestanding", "-nostdlib",
-                          ROOT / "runtime/start.c", ROOT / "runtime/memory.c", *src, "-lgcc"])
+                          ROOT / "runtime/start.c", ROOT / "runtime/memory.c", *src, "-lgcc"],
+                         **project_options(project(name)))
 
 
 def main():
@@ -49,7 +51,9 @@ def main():
     builder = sub.add_parser("build", help="compile NAME or use all for the self-contained examples")
     builder.add_argument("name")
     builder.add_argument("options", nargs=argparse.REMAINDER, help="native example build options")
-    sub.add_parser("new", help="copy HelloEvo to projects/NAME").add_argument("name")
+    new = sub.add_parser("new", help="create a project in projects/NAME")
+    new.add_argument("name")
+    new.add_argument("--flash", action="store_true", help="start with the Bank 2 example")
     for command, help_text in (("run", "upload and launch a project or file, replacing the SD target automatically"),
                                ("upload", "send a project or file to SD"),
                                ("launch", "start a project or absolute SD path already on SD")):
@@ -75,7 +79,10 @@ def main():
         if folder.exists() or args.name.lower() in [n.lower() for n in EXAMPLES + NATIVE_EXAMPLES]:
             raise ValueError("That project or example name is already taken.")
         folder.mkdir(parents=True)
-        shutil.copyfile(project("HelloEvo") / "main.c", folder / "main.c")
+        template = project("FlashDemo" if args.flash else "HelloEvo")
+        shutil.copyfile(template / "main.c", folder / "main.c")
+        if args.flash:
+            shutil.copyfile(template / "flash.json", folder / "flash.json")
         print(f"Edit {folder / 'main.c'}\nBuild with: python evo.py build {args.name}")
     elif args.command in ("run", "upload", "launch"):
         from tools.deploy import deploy
@@ -85,7 +92,7 @@ def main():
     elif args.command == "native":
         if not args.arguments:
             native.error("supply your sources after the output filename")
-        compile_image(args.output, args.arguments)
+        compile_native(args)
     elif args.command == "build":
         if args.name in NATIVE_EXAMPLES:
             result = subprocess.run([sys.executable, project(args.name) / "build.py", *args.options])

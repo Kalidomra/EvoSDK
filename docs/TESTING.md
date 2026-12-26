@@ -2,6 +2,42 @@
 
 [Overview](../README.md) · [Game guide](GUIDE.md) · [API reference](API.md)
 
+## PicoTest on hardware
+
+[Configure the board](PICO9918.md#configure-the-board-once) first. PicoTest
+is a separate native diagnostic. The ZIP includes a ready-to-run copy in
+`SD/Evo Games/PicoTest/`. To build and deploy from a source checkout, use
+the SDK root and your cartridge IP.
+
+```sh
+python native.py build/PicoTest.evo -- -std=c11 -Os PicoTest.c
+python evo.py run build/PicoTest.evo --ip 192.168.1.42
+```
+
+The test starts automatically and uses scratch VRAM. Press Arm to exit.
+To repeat it after changing the board configuration, return to the SD
+browser and launch the saved copy.
+
+```sh
+python evo.py launch "/Evo Games/PicoTest/PicoTest.evo" --ip 192.168.1.42
+```
+
+| Screen result | Interpretation |
+| --- | --- |
+| V9938 CHECKS PASS | R14, dirty regions, commands and CPU transfers passed. Compare the [hardware sample](PICO9918.md#hardware-results). |
+| F18A I/O COMPLETE | F18A was available. The V9938 base was not detected. Check the configurator and power-cycle. |
+| NO PICO API | Check firmware capabilities and board configuration. Stock hardware also shows this result. |
+| TEST FAILED | Record the first failing row, both firmware versions and the Base VDP setting. Later rows may be skipped. |
+| SENT | Transport accepted the settings. Check the rendered picture separately. |
+
+For a host-only register and transfer test, run the following from the SDK
+root with GCC. This uses a simulated bus and does not measure hardware speed.
+
+```sh
+gcc -std=c11 -Wall -Wextra -Werror -Iinclude tools/test_pico9918.c -o test_pico9918.exe
+./test_pico9918.exe
+```
+
 ## LAN deployment
 
 Connect the PC and EvoSD to the same trusted LAN. Leave the console at the
@@ -32,8 +68,10 @@ Return to the browser before another transfer.
 - Project binaries go to `/Evo Games/NAME/NAME.evo`. Prebuilt Evo files use
   their filename stem for the folder. ColecoVision .rom, .bin and .col files
   default to `/ColecoVision/`. Use `--dest` for a different absolute filename.
-  Missing parent folders are created. Upload any sibling assets separately.
-- Only the destination file is replaced. Keep saves separate from build outputs.
+  Missing parent folders are created. [Flash builds](FLASH.md) transfer a
+  matching `.evd` when present, then `.evx`, then `.evo`. Keep the original
+  filename with `--dest`. Upload unrelated assets separately.
+- Replacement applies only to the files in the build. Keep saves separate.
 - Exit code zero means the SD commit or launch request was acknowledged.
   Check the TV for actual gameplay. A failure returns nonzero. If the connection
   drops after a commit or launch request, check the card or console before retrying.
@@ -48,7 +86,7 @@ to the browser. Repeat with **launch** and confirm that no build is needed.
 | --- | --- |
 | `python evo.py doctor` | Prints the path and version of Arm GCC and objcopy |
 | `python native.py build/Starter.evo -- -std=c11 -Os starter.c` | Builds a standalone raw API application with its own entry point |
-| `python evo.py build all` | Produces six raw binaries and verifies the ELF target, Thumb entry and binary size |
+| `python evo.py build all` | Builds seven examples including the FlashDemo launcher and EVX engine |
 | `python evo.py build Sonic --zot ../ZOT` | Builds the separate [SMS launcher example](../examples/Sonic/README.md) using an external CPU core |
 | `python evo.py test` | Runs the example C loops against simulated input and video memory, including all six puzzles |
 | `python evo.py preview GlowGrid` | Opens a desktop window with the first puzzle |
@@ -93,6 +131,10 @@ Test on each intended host and record the firmware version and host type.
    Check for a nonzero byte count and DONE. Repeat, exit with Arm, and
    relaunch to check cleanup. The offline preview should say API UNAVAILABLE.
    See [FujiNet network and gateway](API.md#fujinet-network-and-gateway).
+7. Launch FlashDemo with both files present. Keep power on during installation.
+   Expect BANK 2 ENGINE RUNNING, a counter and a diamond that moves left and
+   right. Exit with Arm and relaunch the same build. It should skip installation.
+   After another flash game takes the slot, the next launch should reinstall.
 
 ## Common problems
 
