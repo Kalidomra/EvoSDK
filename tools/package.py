@@ -21,6 +21,7 @@ FILES = (
     "tools/__init__.py", "tools/checks.py", "tools/preview.c", "tools/preview.py",
     "tools/package.py", "tools/deploy.py", "tools/gallery.py", "tools/preview_lcd.h",
     *(f"examples/{name}/main.c" for name in EXAMPLES),
+    "examples/MouseTest/README.md", "examples/InputMonitor/README.md",
     *(f"examples/Sonic/{file}" for file in (
         "README.md", "ZOT_CHANGES.md", "zot-evosd.patch", "build.py", "profile.h", "api_compat.h",
         "evo_main.c", "sms.c", "sms.h", "video.c", "video.h", "pacing.c", "pacing.h",

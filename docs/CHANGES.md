@@ -2,6 +2,20 @@
 
 [Overview](../README.md) | [API reference](API.md) | [Testing](TESTING.md)
 
+## Buffered HID input
+
+- [Held keys, repeat and locks](API.md#held-keys-repeat-and-locks) are
+  available through `evo_read_keyboard()`. USB keyboards receive lock LED
+  updates. InputMonitor shows the current locks, text and repeat count.
+- Config 1 can use a wired keyboard and mouse together through one USB hub.
+  Try the [simultaneous input test](../examples/InputMonitor/README.md#test-a-wired-keyboard-and-mouse-together).
+- Check `evo_has_hid(api)` before using the optional native v2 mouse and
+  keyboard queues. See [the API guide](API.md#buffered-mouse-and-keyboard-input)
+  for button transitions, signed movement and connection state.
+- [MouseTest](../examples/MouseTest/README.md) and
+  [InputMonitor](../examples/InputMonitor/README.md) run on EvoSD and
+  in the desktop preview.
+
 ## PICO9918 and V9938L
 
 - Native Evo API v2 adds capability checks for extended registers and

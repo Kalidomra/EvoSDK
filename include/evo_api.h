@@ -59,6 +59,8 @@ enum { EVO_IGM_MAIN, EVO_IGM_SAVE, EVO_IGM_LOAD, EVO_IGM_CONTROLS,
 #define EVO_NATIVE_FUJINET (1u << 4)
 #define EVO_NATIVE_PICO_IO (1u << 5) /* checked writes and extended register policy */
 #define EVO_NATIVE_V9938 (1u << 6) /* base VDP, independent of F18A unlock */
+#define EVO_NATIVE_HID (1u << 7)
+#define EVO_NATIVE_KEYBOARD (1u << 8)
 enum { EVO_FN_COMMAND, EVO_FN_READ, EVO_FN_STATUS, EVO_FN_PEEK, EVO_FN_RESET,
        EVO_FN_TIME, EVO_FN_ADAPTER };
 typedef struct { uint8_t century, year, month, day, hour, minute, second; } EvoFnTime;
@@ -315,6 +317,49 @@ typedef struct {
     uint8_t sha256[32];
 } EvoAssetCacheInfo_t;
 
+#define EVO_HID_USB       1u
+#define EVO_HID_BLUETOOTH 2u
+#define EVO_MOUSE_LEFT    1u
+#define EVO_MOUSE_RIGHT   2u
+#define EVO_MOUSE_MIDDLE  4u
+#define EVO_MOUSE_BACK    8u
+#define EVO_MOUSE_FORWARD 16u
+
+typedef struct {
+    int32_t dx, dy, wheel;
+    uint8_t buttons, pressed, released, connected;
+    uint8_t sources, overflow, more, reserved;
+} EvoMouse_t;
+
+typedef struct {
+    uint8_t usage, modifiers, pressed, source;
+    uint8_t overflow, more, reserved[2];
+} EvoKeyEvent_t;
+
+/* Lock bits follow the standard HID keyboard LED report. */
+#define EVO_LOCK_NUM    1u
+#define EVO_LOCK_CAPS   2u
+#define EVO_LOCK_SCROLL 4u
+#define EVO_KEY_REPEAT_DELAY_MS 500u
+#define EVO_KEY_REPEAT_RATE_MS   90u
+
+typedef struct {
+    uint8_t keys[32]; /* USB and Bluetooth keyboard usages, including modifiers */
+    uint8_t modifiers, locks, repeat_usage, repeat_count;
+} EvoKeyboard_t;
+
+static inline bool evo_key_held(const EvoKeyboard_t *state, uint8_t usage)
+{
+    return state && (state->keys[usage >> 3] & (1u << (usage & 7u)));
+}
+
+static inline bool evo_key_repeatable(uint8_t usage)
+{
+    return (usage >= 0x04 && usage <= 0x27) || (usage >= 0x2a && usage <= 0x38) ||
+           (usage >= 0x49 && usage <= 0x52) || (usage >= 0x54 && usage <= 0x57) ||
+           (usage >= 0x59 && usage <= 0x63) || usage == 0x67;
+}
+
 typedef struct {
     uint32_t magic;
     uint16_t version;
@@ -390,7 +435,7 @@ typedef struct {
      * forces a return to the browser in either mode. */
     bool     (*menu_pressed)(void);
 
-    /* Keyboard queues include Bluetooth. Native apps must explicitly
+    /* Keyboard queues include USB and Bluetooth. Native apps must explicitly
      * request physical ADAM input with evo_enable_adam_keyboard(). */
     bool     (*read_text)(char *out);
     bool     (*read_key)(char *out);
@@ -497,6 +542,11 @@ typedef struct {
     bool (*vdp_write_checked)(uint16_t address, const uint8_t *data, uint16_t length);
     /* Native apps with EVO_NATIVE_FUJINET. See evo_fujinet.h. */
     int32_t (*fujinet)(uint32_t action, uint32_t unit, void *packet, uint32_t size);
+    /* EVO_NATIVE_HID. Each call consumes at most one buffered event. */
+    bool (*read_mouse)(EvoMouse_t *out);
+    bool (*read_key_event)(EvoKeyEvent_t *out);
+    /* EVO_NATIVE_KEYBOARD. Sampling consumes only the pending repeat count. */
+    bool (*read_keyboard)(EvoKeyboard_t *out);
 } EvoAPI_t;
 
 /* Controller and Bluetooth polling never require this call. The opt-in
@@ -520,6 +570,43 @@ static inline bool evo_api_is_compatible(const EvoAPI_t *api)
            api->magic == EVO_API_MAGIC &&
            api->version == EVO_API_VERSION &&
            api->struct_size == EVO_API_V2_BASE_SIZE;
+}
+
+static inline bool evo_has_hid(const EvoAPI_t *api)
+{
+    return evo_api_is_compatible(api) && (api->flags & EVO_API_FLAG_LAUNCH_SETTINGS) &&
+           (api->launch_settings & EVO_NATIVE_HID) && api->read_mouse && api->read_key_event;
+}
+
+static inline bool evo_has_keyboard(const EvoAPI_t *api)
+{
+    return evo_has_hid(api) && (api->launch_settings & EVO_NATIVE_KEYBOARD) &&
+           api->read_keyboard;
+}
+
+/* True means the snapshot is available, including when no key is down. */
+static inline bool evo_read_keyboard(const EvoAPI_t *api, EvoKeyboard_t *out)
+{
+    if (!out) return false;
+    if (evo_has_keyboard(api)) return api->read_keyboard(out);
+    const EvoKeyboard_t empty = {0};
+    *out = empty;
+    return false;
+}
+
+/* False means no new event. Held buttons and connection are still valid. */
+static inline bool evo_read_mouse(const EvoAPI_t *api, EvoMouse_t *out)
+{
+    if (!out) return false;
+    if (evo_has_hid(api)) return api->read_mouse(out);
+    const EvoMouse_t empty = {0};
+    *out = empty;
+    return false;
+}
+
+static inline bool evo_read_key_event(const EvoAPI_t *api, EvoKeyEvent_t *out)
+{
+    return out && evo_has_hid(api) && api->read_key_event(out);
 }
 
 static inline bool evo_api_has_ai_chat(const EvoAPI_t *api)

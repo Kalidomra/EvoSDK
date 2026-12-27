@@ -86,7 +86,9 @@ to the browser. Repeat with **launch** and confirm that no build is needed.
 | --- | --- |
 | `python evo.py doctor` | Prints the path and version of Arm GCC and objcopy |
 | `python native.py build/Starter.evo -- -std=c11 -Os starter.c` | Builds a standalone raw API application with its own entry point |
-| `python evo.py build all` | Builds seven examples including the FlashDemo launcher and EVX engine |
+| `python evo.py build all` | Builds nine examples including the FlashDemo launcher and EVX engine |
+| `python evo.py preview MouseTest` | Move the crosshair, click targets and right-click to test 500 ms reads |
+| `python evo.py preview InputMonitor` | Shows simulated USB mouse and keyboard events from the preview window |
 | `python evo.py build Sonic --zot ../ZOT` | Builds the separate [SMS launcher example](../examples/Sonic/README.md) using an external CPU core |
 | `python evo.py test` | Runs the example C loops against simulated input and video memory, including all six puzzles |
 | `python evo.py preview GlowGrid` | Opens a desktop window with the first puzzle |
@@ -135,6 +137,14 @@ Test on each intended host and record the firmware version and host type.
    Expect BANK 2 ENGINE RUNNING, a counter and a diamond that moves left and
    right. Exit with Arm and relaunch the same build. It should skip installation.
    After another flash game takes the slot, the next launch should reinstall.
+8. Run [MouseTest](../examples/MouseTest/README.md) with USB and Bluetooth
+   separately. Try a fast double-click in slow mode. Check the disconnect
+   prompt and reconnect while the game runs.
+9. In [InputMonitor](../examples/InputMonitor/README.md) press and release
+   Shift+A, move the mouse and turn the wheel in both directions. Check
+   each key transition and confirm the signed totals change as expected.
+   With a USB hub, run the [simultaneous keyboard and mouse test](../examples/InputMonitor/README.md#test-a-wired-keyboard-and-mouse-together)
+   and unplug each device in turn while the other stays active.
 
 ## Common problems
 

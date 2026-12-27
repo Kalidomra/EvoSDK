@@ -39,7 +39,7 @@ Do not copy or reorder the table fields.
 `poll_input()` updates four active-high controller bytes in `input[4]` and
 preserves the previous values in `prev_input[4]`. The firmware merges both
 physical joystick/keypad ports, Bluetooth controller input, physical ADAM
-keyboard events, and Bluetooth keyboard events. To request physical ADAM
+keyboard events, and USB and Bluetooth keyboard events. To request physical ADAM
 keyboard input, call `evo_enable_adam_keyboard(api)` during initialization
 before the first input poll. Check the result before relying on that keyboard.
 
@@ -50,9 +50,9 @@ before the first input poll. Check the result before relying on that keyboard.
   and right fire / arm button (`KEY_ARM` bit 6).
 
 Text and navigation keys are read with `read_text()`, `read_key()`, and
-`clear_input()`. Physical ADAM and Bluetooth keyboards use these same calls. Applications must not perform ADAMNet or Bluetooth transport themselves.
-The `bt_read_text()`, `bt_read_menu()`, and `bt_clear_text()` calls expose the
-Bluetooth-specific queues when an application intentionally needs them.
+`clear_input()`. USB, Bluetooth and enabled ADAM keyboards share these calls.
+The older `bt_read_text()`, `bt_read_menu()`, and `bt_clear_text()` names are
+aliases. Firmware owns all device communication.
 
 The merged text queue (`read_text()`) reports navigation with stable byte values.
 Page Up `0x01`, Page Down `0x02`, Insert `0x03`, Up `0x0e`, Down `0x0f`, Left
@@ -67,8 +67,120 @@ F6-F9 `0x1e`-`0x21`, F1-F5 `0x22`-`0x26`, F10-F12 `0x27`-`0x29`, Shift+F1/F2
 `0x80`/`0x81`, Enter `0x82`, Escape `0x83`, and Ctrl+F1..F4/Ctrl+Shift+F1..F2
 `0x84`+. SmartKeys I-VI appear as F1-F6 in `read_key()`. Shift+SmartKey I and
 II appear as Shift+F1 and Shift+F2. Shift+SmartKey III-VI appear as F9-F12.
-During a native Evo app session, Bluetooth Shift+F3-F6 emit those same F9-F12
+During a native Evo app session, USB and Bluetooth Shift+F3-F6 emit those same F9-F12
 events.
+
+### Buffered mouse and keyboard input
+
+Use `evo_has_hid(api)` to check for the native `EVO_NATIVE_HID` extension.
+Firmware collects reports while you draw. No app interrupt, registration,
+or preceding `poll_input()` is required. Each read immediately takes at most
+one event. Drain a bounded batch before drawing the next frame.
+
+```c
+EvoMouse_t m;
+for (unsigned i = 0; i < 32; ++i) {
+    bool changed = evo_read_mouse(api, &m);
+    if (!changed) break;
+    move_pointer(m.dx, m.dy);
+    scroll_by(m.wheel);
+    if (m.pressed  & EVO_MOUSE_LEFT) begin_drag();
+    if (m.released & EVO_MOUSE_LEFT) end_drag();
+    if (!m.more) break;
+}
+// m.buttons and m.connected are valid even on an idle read.
+```
+
+* `dx`, `dy` and `wheel` are signed 32-bit totals. Positive values mean right,
+  down and wheel up. Motion coalesces between transitions. Add every sample's
+  deltas once. The next idle read returns false with zero deltas and edges.
+* `buttons` holds eight button bits. `pressed` and `released` are changes
+  since the last sample. Use `EVO_MOUSE_LEFT`, `RIGHT`, `MIDDLE`, `BACK` and
+  `FORWARD` with the common `EVO_MOUSE_` prefix. A double-click gives four
+  transitions even if it finishes within a frame.
+* `connected` means at least one mouse is present. `sources` is a mask of
+  `EVO_HID_USB` and `EVO_HID_BLUETOOTH`. Motion combines and held buttons
+  are ORed. Disconnecting the last device holding a button releases it.
+  A disconnect can carry the final motion. Read through `more` for the latest
+  state. Older firmware returns false and a zeroed sample from the helper.
+* `evo_read_key_event(api, &key)` takes an `EvoKeyEvent_t` and returns true
+  for each key press or release. `usage` is the raw HID keyboard usage,
+  `modifiers` is that source's modifier byte, `pressed` is the new level,
+  and `source` identifies USB or the Bluetooth input channel. Modifiers
+  generate their own usages from 0xE0 to 0xE7. For held keys use
+  `api->keyboard_snapshot(keys, &mods)` when `EVO_API_FLAG_RAW_KEYBOARD`
+  is present. Test bit `1u << (usage & 7)` in `uint8_t keys[32]` at
+  `keys[usage >> 3]`. Text, navigation and raw events drain independently.
+* The main MCU buffers 32 mouse samples and 64 raw key transitions. The
+  ESP32 buffers 32 mouse transitions while the radio link is busy. On
+  `overflow`, some transitions merged or dropped, or a delta reached its
+  signed limit. Resync to the latest held state. `clear_input()` drops
+  pending app events. Launch clears browser history from these queues.
+
+#### Held keys, repeat and locks
+
+Call `evo_read_keyboard(api, &state)` once per frame to sample the combined
+USB and Bluetooth keyboards. It returns true even with no keys down. Older
+firmware returns false and a zeroed structure. Use `evo_has_keyboard(api)`
+to check for the optional native `EVO_NATIVE_KEYBOARD` extension.
+
+```c
+EvoKeyboard_t state;
+if (evo_read_keyboard(api, &state)) {
+    if (evo_key_held(&state, 0x51)) move_down();  // Down arrow, every frame
+    if (state.locks & EVO_LOCK_CAPS) show_caps_indicator();
+    if (state.repeat_usage == 0x2a && state.repeat_count)
+        delete_characters(state.repeat_count);    // extra Backspace repeats
+}
+```
+
+* `keys[32]` covers all 256 physical HID usages. `modifiers` mirrors byte
+  28. Use `evo_key_held(&state, usage)` for continuous movement or chords.
+  This snapshot is independent of key remapping, the ADAM keyboard and
+  the event and text queues.
+* `locks` contains `EVO_LOCK_NUM` (1), `EVO_LOCK_CAPS` (2) and
+  `EVO_LOCK_SCROLL` (4). Their physical usages are 0x53, 0x39 and 0x47.
+  Num starts on. Locks toggle once per press and survive input clearing
+  and keyboard reconnection. Firmware sends the current state to supported
+  USB keyboard LEDs. Scroll Lock is a flag for the application to interpret.
+* `repeat_usage` identifies the latest held repeatable key, or zero.
+  `repeat_count` counts extra repeats since the previous snapshot, up to
+  255. The first repeat is due after 500 ms, then every 90 ms. Release,
+  a new repeatable key, Ctrl, Alt, GUI or clearing input cancels pending
+  repeats. Consume the initial press with `evo_read_key_event()`. Its queue
+  contains only physical transitions, even if a key repeats for minutes.
+* For a text box use `api->read_text()` alone. It already repeats printable
+  characters, edit and navigation keys. Shift reverses Caps for letters.
+  Num off turns keypad digits and decimal into navigation and editing keys.
+  The raw HID usage stays unchanged. Command shortcuts and lock keys never
+  generate repeated text.
+
+On config 1, attach the powered OTG adapter to J4. Plug a single HID device,
+a combined receiver or **one USB hub** into its data port. Connect the wired
+keyboard and mouse to separate hub ports. Firmware discovers them automatically
+and keeps polling active devices while another device connects. The SDK sees
+one USB keyboard state and one USB mouse state. Removing one device releases
+only the keys and buttons it alone held.
+
+The host supports one full-speed hub with up to seven ports and four active
+HID interfaces total. A composite device can use up to three of those
+interfaces behind the hub, leaving a channel for a second device.
+Nested hubs and the config 2 USBHS0 port are unsupported. The driver accepts
+64-byte interrupt packets, 768-byte descriptors, keyboard arrays and NKRO
+bitmaps. Boot-protocol mouse fallback provides X/Y and three buttons. Wheel
+input needs a report descriptor.
+
+Prefer full-speed peripherals on the hub. A low-speed peripheral behind a
+hub can cause an STM32H743 disconnect. See [ST ES0392, section 2.25.3](https://www.st.com/resource/en/errata_sheet/dm00368411-stm32h742xig-and-stm32h743xig-device-limitations-stmicroelectronics.pdf#page=50).
+Firmware attempts to rediscover the hub after a disconnect. Bluetooth requires
+matching ESP32 firmware, radio power and Bluetooth enabled at launch.
+
+Play [MouseTest](../examples/MouseTest/README.md) to check aiming, wheel
+speed and quick clicks. [InputMonitor](../examples/InputMonitor/README.md)
+shows raw keyboard events and mouse totals. Both examples can pause for
+half a second between input reads while continuing to draw.
+
+### Pause and resume
 
 Tap MENU to pause. A one-second hold exits to the browser. The firmware
 shows Resume and Exit to Browser on the console by default. It restores

@@ -80,9 +80,11 @@ You can also rebuild the examples from the included source.
 | [LCD Canvas](examples/LCDCanvas/main.c) | Move the sun with Left and Right. Fire toggles night. | A full RGB565 framebuffer, a bitmap and a single pixel |
 | [FujiNet](examples/FujiNet/main.c) | Enable Wi-Fi. Press Fire to fetch a public page. | [Network channels](docs/API.md#fujinet-network-and-gateway), status and streamed reads |
 | [FlashDemo](examples/FlashDemo/main.c) | Move the diamond with Left and Right. | Flash code, a sprite stored in flash and mutable RAM state |
+| [MouseTest](examples/MouseTest/README.md) | Click ten targets. Turn the wheel for speed and right-click for slow reads. | Relative motion, drag position, button transitions and connection status |
+| [InputMonitor](examples/InputMonitor/README.md) | Move the mouse, hold a key and toggle each lock. Fire switches between live and 500 ms reads. | Signed totals, button edges, held keys, repeats, lock state and queue overflow |
 
 Use controller 1. **Fire** is the left button. **Arm** is the right button
-and returns to the browser in these seven examples.
+and returns to the browser in these examples.
 
 ## Advanced example · Sonic the Hedgehog
 
@@ -152,6 +154,8 @@ directly on your computer. The EvoSD sandbox applies on the cartridge.
 
 ```sh
 python evo.py preview StarCatch
+python evo.py preview MouseTest
+python evo.py preview InputMonitor
 python evo.py preview LCDMeter
 python evo.py preview LCDCanvas
 python evo.py preview MyGame
@@ -163,7 +167,7 @@ text and sprites. A second panel appears when the game draws on the LCD.
 The footer flashes for sound. See [preview limits](docs/TESTING.md)
 before using advanced firmware calls.
 
-## Build all seven examples
+## Build all nine examples
 
 ```sh
 python evo.py build all
