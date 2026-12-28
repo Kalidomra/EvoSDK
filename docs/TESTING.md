@@ -86,9 +86,10 @@ to the browser. Repeat with **launch** and confirm that no build is needed.
 | --- | --- |
 | `python evo.py doctor` | Prints the path and version of Arm GCC and objcopy |
 | `python native.py build/Starter.evo -- -std=c11 -Os starter.c` | Builds a standalone raw API application with its own entry point |
-| `python evo.py build all` | Builds nine examples including the FlashDemo launcher and EVX engine |
+| `python evo.py build all` | Builds eleven examples including USB Detective and the FlashDemo launcher and EVX engine |
 | `python evo.py preview MouseTest` | Move the crosshair, click targets and right-click to test 500 ms reads |
 | `python evo.py preview InputMonitor` | Shows simulated USB mouse and keyboard events from the preview window |
+| `python evo.py preview GamepadTest` | Tab selects a player, T selects USB or Bluetooth, P cycles pad types and C toggles connection. F1/F2 edit controls, F3 shows checks and F4/F5 switch displayed transports. |
 | `python evo.py build Sonic --zot ../ZOT` | Builds the separate [SMS launcher example](../examples/Sonic/README.md) using an external CPU core |
 | `python evo.py test` | Runs the example C loops against simulated input and video memory, including all six puzzles |
 | `python evo.py preview GlowGrid` | Opens a desktop window with the first puzzle |
@@ -101,8 +102,9 @@ The host checks use a desktop C compiler and run the source as native code.
 Only run them on trusted projects. Set `EVO_HOST_CC` to the path of a
 native GCC or Clang executable if automatic detection fails.
 
-The preview handles the helper library, player 1, a simulated millisecond
-clock and the example's in-memory `best.dat`. The LCD panel appears on
+The preview handles the helper library, player 1 controls, two simulated
+pads in GamepadTest, a millisecond clock and the example's in-memory
+`best.dat`. The LCD panel appears on
 the first draw. Its font approximates the cartridge glyphs. The TV uses a desktop font and
 approximate colors. It visualizes sound with a footer flash. It does not
 emulate the CPUs, firmware sandbox, hardware timing, scanline limits,
@@ -145,6 +147,20 @@ Test on each intended host and record the firmware version and host type.
    each key transition and confirm the signed totals change as expected.
    With a USB hub, run the [simultaneous keyboard and mouse test](../examples/InputMonitor/README.md#test-a-wired-keyboard-and-mouse-together)
    and unplug each device in turn while the other stays active.
+10. Launch [GamepadTest](../examples/GamepadTest/README.md) with two USB
+    pads on a hub. Check simultaneous sticks, trigger peaks, D-pad diagonals,
+    short taps and reconnects. Hold Down plus a button for the checklist.
+    Add Bluetooth. Hold Right and a button for one second to switch a
+    player's view between USB and Bluetooth when both are active.
+11. In GamepadTest hold Up and a button for one second to edit a profile.
+    Learn a stick, trigger and button, adjust deadzone and save. Reconnect
+    and check the binding, the other player and the other transport.
+    Load defaults and cancel to check that the saved layout survives.
+    Hold raw buttons 1 and 2 on one player for two seconds to exit.
+
+12. On config 1, run [USB Detective](../examples/USBDetective/README.md).
+    Wait for the first saved report, reconnect the keyboard and press Fire.
+    Check that the second report has a different filename.
 
 ## Common problems
 
@@ -156,7 +172,7 @@ Test on each intended host and record the firmware version and host type.
 | Linker says APP overflowed | Move large constant assets to files or reduce static arrays. The image and static data share 448 KiB. |
 | Unresolved `printf` or `malloc` | The default build is freestanding. Use the text helpers and static storage, or supply a suitable library. |
 | Game exits immediately | Confirm the device supports Evo API v2. Release Arm and select the raw `.evo` file. |
-| Save fails | Check that the game is inside a folder on writable media. A game in the SD card root cannot open files. |
+| Save fails | Check free space, write protection and the [SD path capability](API.md#sd-paths). On older firmware launch from a game folder. |
 | Preview DLL is locked | Close any running preview of the same game before rebuilding it. |
 
 For example, in PowerShell set the path for the current terminal and check it.

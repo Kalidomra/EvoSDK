@@ -9,7 +9,7 @@ import sys
 from native import ROOT, VERSION, compile_image, compile_native, configure, tool
 
 EXAMPLES = ("HelloEvo", "StarCatch", "GlowGrid", "LCDMeter", "LCDCanvas", "FujiNet", "FlashDemo",
-            "InputMonitor", "MouseTest")
+            "InputMonitor", "MouseTest", "GamepadTest", "USBDetective")
 NATIVE_EXAMPLES = ("Sonic",)
 COMMON = ["-std=c11", "-Wall", "-Wextra", ROOT / "runtime/evo.c"]
 
@@ -35,7 +35,8 @@ def sources(name):
 def build(name):
     src = sources(name)
     from tools.flash import project_options
-    return compile_image(ROOT / "build" / name / (name + ".evo"),
+    filename = "USB Detective.evo" if name == "USBDetective" else name + ".evo"
+    return compile_image(ROOT / "build" / name / filename,
                          [*COMMON, "-Os", "-ffreestanding", "-nostdlib",
                           ROOT / "runtime/start.c", ROOT / "runtime/memory.c", *src, "-lgcc"],
                          **project_options(project(name)))

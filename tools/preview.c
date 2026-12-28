@@ -49,6 +49,15 @@ static uint32_t ticks(void) { return frame * 1000u / 60; }
 static EvoMouse_t mouse[32];
 static EvoKeyEvent_t key[64];
 static EvoKeyboard_t keyboard;
+typedef struct {
+    EvoGamepad_t state;
+    uint8_t stick, right, joy, key, joy_taps, key_taps, shifted_buttons, shifted_dir;
+} PreviewPad;
+enum { PAD_SLOTS = 2 * EVO_GAMEPAD_COUNT };
+static PreviewPad pads[PAD_SLOTS];
+/* One simulated USB identity per protocol, saved until the preview closes. */
+static EvoGamepadMap_t maps[PAD_SLOTS][EVO_PAD_BT_SWITCH + 1];
+static bool fail_save;
 static uint32_t repeat_due;
 static char text[31];
 static unsigned mouse_count, key_count, text_count;
@@ -178,8 +187,167 @@ static bool read_keyboard(EvoKeyboard_t *out) {
     return true;
 }
 
+/* The default USB mapping enters a direction at 40% of stick travel and
+ * leaves it at 30%. The hat has priority over the stick while in use. */
+static uint8_t stick_direction(int value, uint8_t old, uint8_t negative, uint8_t positive, int dz) {
+    int gap = dz / 2 < 3277 ? dz / 2 : 3277;
+    if (value < -dz + ((old & negative) ? gap : 0)) return negative;
+    if (value >  dz - ((old & positive) ? gap : 0)) return positive;
+    return 0;
+}
+
+static EvoGamepadMap_t factory(unsigned protocol) {
+    EvoGamepadMap_t m = {.vendor=0xfffe, .product=0x1000 + protocol, .protocol=protocol,
+                         .deadzone=40, .bind={47,48,49,50,1,2,3,4,5,6,7,8}};
+    if (protocol == EVO_PAD_PS4 || protocol == EVO_PAD_PS5 ||
+        protocol == EVO_PAD_BT_PS || protocol == EVO_PAD_LOGITECH_D)
+        memcpy(m.bind+4, (uint8_t[]){2,3,1,4,5,6,9,10}, 8);
+    if (protocol == EVO_PAD_8BITDO)
+        memcpy(m.bind+4, (uint8_t[]){2,1,5,4,7,8,11,12}, 8);
+    if (protocol == EVO_PAD_BT_XBOX)
+        memcpy(m.bind+4, (uint8_t[]){1,2,4,5,7,8,11,12}, 8);
+    if (protocol == EVO_PAD_BT_SWITCH)
+        memcpy(m.bind+4, (uint8_t[]){1,2,3,4,5,6,9,10}, 8);
+    return m;
+}
+
+static bool bound(const PreviewPad *p, unsigned src) {
+    const EvoGamepad_t *s = &p->state;
+    if (!src) return false;
+    if (src <= 32) return s->buttons & (1u << (src - 1));
+    if (src <= 36) return s->dpad & (1u << (src - 33));
+    if (src <= 40) return p->stick & (1u << (src - 37));
+    if (src <= 44) return p->right & (1u << (src - 41));
+    if (src == 45) return s->left_trigger >= 128;
+    if (src == 46) return s->right_trigger >= 128;
+    return (s->dpad ? s->dpad : p->stick) & (1u << (src - 47));
+}
+
+static void map_gamepad(PreviewPad *p, const EvoGamepadMap_t *map) {
+    const EvoGamepad_t *s = &p->state;
+    int dz = 32768 * map->deadzone / 100;
+    p->stick = stick_direction(s->left_x, p->stick, JOY_WEST, JOY_EAST, dz) |
+               stick_direction(s->left_y, p->stick, JOY_NORTH, JOY_SOUTH, dz);
+    p->right = stick_direction(s->right_x, p->right, JOY_WEST, JOY_EAST, dz) |
+               stick_direction(s->right_y, p->right, JOY_NORTH, JOY_SOUTH, dz);
+    unsigned actions = 0;
+    for (unsigned i = 0; i < EVO_PAD_BIND_COUNT; ++i)
+        if (bound(p, map->bind[i])) actions |= 1u << i;
+    uint8_t directions = actions & 15u;
+    uint8_t buttons = actions >> 4, joy = 0, key = 0;
+    if (buttons & EVO_PAD_SELECT) {
+        /* Buttons 1..6 and Up/Right/Down/Left select keypad 1..9,0. */
+        static const uint8_t digits[] = {2, 8, 3, 13, 12, 1, 10, 14, 4, 5};
+        unsigned choices = (buttons & 63u) | ((unsigned)directions << 6);
+        if (choices) key = digits[__builtin_ctz(choices)];
+        p->shifted_buttons = buttons & 63u;
+        p->shifted_dir = directions;
+    } else {
+        /* Releasing Select first must not turn a digit into a Fire press. */
+        p->shifted_buttons &= buttons;
+        p->shifted_dir &= directions;
+        buttons &= ~p->shifted_buttons;
+        joy = directions & ~p->shifted_dir;
+        static const uint8_t codes[] = {2, 8, 6, 9}; /* 1, 2, *, # */
+        unsigned choices = (buttons >> 2) & 15u;
+        if (choices) key = codes[__builtin_ctz(choices)];
+        if (buttons & EVO_PAD_A) joy |= JOY_FIRE;
+        if (buttons & EVO_PAD_B) key |= KEY_ARM;
+    }
+    p->joy_taps |= joy & ~p->joy;
+    p->key_taps |= key & ~p->key & KEY_ARM;
+    if ((key & 15u) && (key & 15u) != (p->key & 15u))
+        p->key_taps = (p->key_taps & KEY_ARM) | (key & 15u);
+    p->joy = joy;
+    p->key = key;
+}
+
+EXPORT void fail_gamepad_save(int fail) { fail_save = fail != 0; }
+
+static unsigned slot(unsigned player) {
+    unsigned i = player & ~EVO_PAD_FORCE_BT;
+    if (i >= EVO_GAMEPAD_COUNT) return PAD_SLOTS;
+    const EvoGamepad_t *bt = &pads[i + EVO_GAMEPAD_COUNT].state;
+    bool radio = bt->connected || bt->pressed || bt->released || bt->dpad_pressed || bt->dpad_released;
+    return (player & EVO_PAD_FORCE_BT) || (!pads[i].state.connected && radio) ? i + EVO_GAMEPAD_COUNT : i;
+}
+
+static bool gamepad_map(uint8_t player, uint8_t op, EvoGamepadMap_t *map) {
+    player = slot(player);
+    if (player >= PAD_SLOTS || !map || !pads[player].state.connected) return false;
+    PreviewPad *p = pads + player;
+    EvoGamepadMap_t *current = &maps[player][p->state.protocol];
+    if (op == EVO_PAD_MAP_GET) *map = *current;
+    else if (op == EVO_PAD_MAP_DEFAULTS) *map = factory(p->state.protocol);
+    else if (op == EVO_PAD_MAP_SAVE) {
+        if (fail_save || map->protocol != current->protocol || map->vendor != current->vendor ||
+            map->product != current->product || map->deadzone < 10 || map->deadzone > 90) return false;
+        for (unsigned i = 0; i < EVO_PAD_BIND_COUNT; ++i)
+            if (map->bind[i] > EVO_PAD_SOURCE_MAX) return false;
+        *current = *map;
+        *p = (PreviewPad){.state=p->state};
+        map_gamepad(p, current);
+        p->joy_taps = p->key_taps = 0;
+    } else return false;
+    return true;
+}
+
+/* A report replaces the levels. Accumulate transitions until that player's
+ * next read, independently of the ordinary controller input poll. */
+EXPORT void post_gamepad(unsigned player, int online, uint32_t buttons, int hat,
+                         int lx, int ly, int rx, int ry, int lt, int rt, int axes,
+                         int protocol) {
+    if (player >= EVO_GAMEPAD_COUNT || (unsigned)protocol > EVO_PAD_BT_SWITCH) return;
+    if ((unsigned)protocol >= EVO_PAD_BT_GENERIC) player += EVO_GAMEPAD_COUNT;
+    PreviewPad *pad = pads + player;
+    EvoGamepad_t *p = &pad->state;
+    if (online && (!p->connected || protocol != p->protocol)) *pad = (PreviewPad){0};
+    EvoGamepad_t next = {0};
+    if (online) {
+        next.connected = 1;
+        next.protocol = protocol;
+        next.source = player >= EVO_GAMEPAD_COUNT ? EVO_HID_BLUETOOTH : EVO_HID_USB;
+        next.buttons = buttons;
+        next.dpad = hat;
+        next.left_x = lx;
+        next.left_y = ly;
+        next.right_x = rx;
+        next.right_y = ry;
+        next.left_trigger = lt;
+        next.right_trigger = rt;
+        next.axes = axes;
+    }
+    next.pressed = p->pressed | (next.buttons & ~p->buttons);
+    next.released = p->released | (p->buttons & ~next.buttons);
+    next.dpad_pressed = p->dpad_pressed | (next.dpad & ~p->dpad);
+    next.dpad_released = p->dpad_released | (p->dpad & ~next.dpad);
+    if (!online) *pad = (PreviewPad){0};
+    *p = next;
+    if (online) {
+        EvoGamepadMap_t *map = &maps[player][protocol];
+        if (!map->deadzone) *map = factory(protocol);
+        map_gamepad(pad, map);
+    }
+}
+
+static void clear_pad_edges(EvoGamepad_t *p) {
+    p->pressed = p->released = p->dpad_pressed = p->dpad_released = 0;
+}
+
+static bool read_gamepad(uint8_t player, EvoGamepad_t *out) {
+    player = slot(player);
+    if (player >= PAD_SLOTS || !out) return false;
+    *out = pads[player].state;
+    clear_pad_edges(&pads[player].state);
+    return true;
+}
+
 static void clear_input(void) {
     mouse_count = key_count = text_count = 0;
+    for (unsigned i = 0; i < PAD_SLOTS; ++i) {
+        clear_pad_edges(&pads[i].state);
+        pads[i].joy_taps = pads[i].key_taps = 0;
+    }
     keyboard.repeat_usage = keyboard.repeat_count = 0;
     delivered = mouse_buttons;
 }
@@ -213,7 +381,8 @@ static uint32_t read_score(void *file, void *dst, uint32_t size) {
 
 static EvoAPI_t api = {
     .magic = EVO_API_MAGIC, .version = EVO_API_VERSION, .struct_size = EVO_API_V2_BASE_SIZE,
-    .launch_settings = EVO_NATIVE_HID | EVO_NATIVE_KEYBOARD,
+    .launch_settings = EVO_NATIVE_HID | EVO_NATIVE_KEYBOARD | EVO_NATIVE_GAMEPAD | EVO_NATIVE_GAMEPAD_MAP,
+    .read_gamepad = read_gamepad, .gamepad_map = gamepad_map,
     .read_mouse = read_mouse, .read_key_event = read_key_event, .read_keyboard = read_keyboard,
     .keyboard_snapshot = keyboard_snapshot, .read_text = read_text, .clear_input = clear_input,
     .input = input, .prev_input = prev, .poll_input = poll_input,
@@ -228,8 +397,15 @@ static EvoAPI_t api = {
 
 /* Simulate firmware that only offers the older raw snapshot. */
 EXPORT void set_keyboard_api(int enabled) {
-    api.launch_settings = EVO_NATIVE_HID | (enabled ? EVO_NATIVE_KEYBOARD : 0);
+    if (enabled) api.launch_settings |= EVO_NATIVE_KEYBOARD;
+    else api.launch_settings &= ~EVO_NATIVE_KEYBOARD;
     api.read_keyboard = enabled ? read_keyboard : NULL;
+}
+
+EXPORT void set_gamepad_api(int enabled) {
+    if (enabled) api.launch_settings |= EVO_NATIVE_GAMEPAD;
+    else api.launch_settings &= ~EVO_NATIVE_GAMEPAD;
+    api.read_gamepad = enabled ? read_gamepad : NULL;
 }
 
 EXPORT void start_game(int enabled, int stripes) {
@@ -238,6 +414,7 @@ EXPORT void start_game(int enabled, int stripes) {
     api.flags = EVO_API_FLAG_LAUNCH_SETTINGS | EVO_API_FLAG_RAW_KEYBOARD |
                 (stripes ? EVO_API_FLAG_LCD_STRIPE : 0);
     keyboard = (EvoKeyboard_t){.locks = EVO_LOCK_NUM};
+    memset(pads, 0, sizeof pads);
     mouse_buttons = 0;
     mouse_online = true;
     sealed = false;
@@ -248,10 +425,21 @@ EXPORT void start_game(int enabled, int stripes) {
 }
 EXPORT int step_game(unsigned keys, unsigned arm) {
     memcpy(prev, input, sizeof input);
+    memset(input, 0, sizeof input);
     input[0] = (uint8_t)keys;
     input[2] = arm ? KEY_ARM : 0;
+    for (unsigned j = 0; j < PAD_SLOTS; ++j) {
+        unsigned i = j % EVO_GAMEPAD_COUNT;
+        PreviewPad *p = pads + j;
+        input[i] |= p->joy | (p->joy_taps & ((p->joy & 15u) ? JOY_FIRE : 0xffu));
+        input[i + 2] |= (p->key | p->key_taps) & KEY_ARM;
+        if (!(input[i + 2] & 15u))
+            input[i + 2] |= ((p->key & 15u) ? p->key : p->key_taps) & 15u;
+        p->joy_taps = p->key_taps = 0;
+    }
     return evo_step();
 }
 EXPORT const uint8_t *video(void) { return vram; }
+EXPORT unsigned controller_byte(unsigned index) { return index < 4 ? input[index] : 0; }
 EXPORT unsigned divider(void) { return note; }
 EXPORT unsigned saved_score(void) { return score; }

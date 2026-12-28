@@ -23,8 +23,8 @@ python evo.py run MyEngine --ip 192.168.1.42
 The last command rebuilds the game. Substitute the cartridge address and
 leave it at the local SD browser. To use a card reader, copy **both**
 `build/MyEngine/MyEngine.evo` and `MyEngine.evx` into
-`/Evo Games/MyEngine/`. Select the `.evo`. A game at the card root cannot
-open its companion files. Keep power on until installation completes.
+`/Evo Games/MyEngine/`. Select the `.evo`. Keep companions together in a game folder for
+compatibility with older firmware. Keep power on until installation completes.
 
 The starter displays a moving diamond and a frame counter. Its initialized
 X coordinate and counter live in RAM. The drawing routine and sprite pixels

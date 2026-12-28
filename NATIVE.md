@@ -28,7 +28,7 @@ python native.py build/Starter.evo -- -std=c11 -Os starter.c
 Use `python3` if required by your system. Copy `build/Starter.evo` to
 `/Evo Games/Starter/Starter.evo` on the SD card. Launch it in the browser
 on Evo API v2 firmware. Hold Fire for a tone, release to silence it and
-press Arm to exit. A local app launched at the SD root cannot open files.
+press Arm to exit. See [SD paths](docs/API.md#sd-paths) for root and shared file access.
 
 ## Use an existing codebase
 
@@ -81,7 +81,7 @@ The loader already copied initialized data. Return to leave the application.
 The image begins at `0x24000000` and the Thumb entry is `0x24000001`.
 Code, constants, initialized data, BSS and alignment share 448 KiB.
 A small file can still overflow memory if it reserves large arrays.
-Use [game-relative files](docs/API.md#files) for assets and saves.
+Use [file services](docs/API.md#files) for game-relative or absolute SD paths.
 
 ## Choosing the right call
 

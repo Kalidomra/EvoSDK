@@ -27,6 +27,7 @@ USAGES.update(zip("KP_End KP_Down KP_Next KP_Left KP_Begin KP_Right KP_Home KP_U
 USAGES["KP_Equal"] = 0x67
 USAGES.update(zip("Control_L Shift_L Alt_L Super_L Control_R Shift_R Alt_R Super_R".split(), range(224, 232)))
 USAGES.update({"Win_L": 227, "Win_R": 231, "Meta_L": 227, "Meta_R": 231})
+PAD_KEYS = {USAGES[k] for k in (*"1234567890ghwasdijklqecpt", "Tab", "Up", "Down", "Left", "Right")}
 PALETTE = ("#101526", "#000000", "#30c36b", "#72dc82", "#5666ec", "#7b8bff",
            "#cf5448", "#41e4f0", "#ff6860", "#ff9686", "#c5b342", "#ffe066",
            "#26a65b", "#cd6aca", "#b6bccd", "#ffffff")
@@ -54,12 +55,22 @@ class Game:
         self.lib.take_lcd_frame.restype = ctypes.c_void_p
         self.lib.post_key.restype = self.lib.post_mouse.restype = None
         self.lib.set_mouse_connected.restype = self.lib.set_keyboard_api.restype = None
+        self.lib.post_gamepad.restype = self.lib.set_gamepad_api.restype = None
+        self.lib.fail_gamepad_save.restype = None
+        self.lib.post_gamepad.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_uint32] + [ctypes.c_int] * 9
         self.held = set()
         self.buttons = 0
         self.wheel_remainder = 0
         self.position = None
         self.lib.start_game(lcd != "off", lcd != "basic")
         self.ram = (ctypes.c_ubyte * 16384).from_address(self.lib.video())
+        self.pad_player = 0 if name == "GamepadTest" else None
+        if self.pad_player is not None:
+            self.pad_keys = [set() for _ in range(4)]
+            self.pad_online = [True, True, False, False]
+            self.pad_protocol = [0, 0, 11, 11]  # USB and Bluetooth for each player
+            self.gamepad(0)
+            self.gamepad(1)
 
     def lcd_frame(self):
         """Return RGB bytes once per changed LCD frame."""
@@ -68,8 +79,65 @@ class Game:
 
     def step(self, keys=None, arm=False):
         if keys is None:
-            keys = sum(mask for key, mask in KEYS.items() if USAGES[key] in self.held)
+            keys = (sum(mask for key, mask in KEYS.items() if USAGES[key] in self.held)
+                    if self.pad_player is None else 0)
         return bool(self.lib.step_game(keys, arm))
+
+    def gamepad(self, player, online=True, buttons=0, hat=0, lx=0, ly=0, rx=0, ry=0,
+                lt=0, rt=0, axes=127, protocol=0):
+        self.lib.post_gamepad(player, online, buttons, hat, lx, ly, rx, ry, lt, rt, axes, protocol)
+
+    def _pad_key(self, usage, down):
+        # Held keys belong to the player selected at key-down, even across Tab.
+        if usage == USAGES["Tab"]:
+            if down:
+                self.pad_player ^= 1
+            return
+        player = self.pad_player
+        if usage in (USAGES["c"], USAGES["p"], USAGES["t"]):
+            if not down:
+                return
+            if usage == USAGES["t"]:
+                self.pad_player ^= 2
+                player = self.pad_player
+                if self.pad_online[player]:
+                    return
+                self.pad_online[player] = True
+            elif usage == USAGES["p"]:
+                first, count = (11, 4) if player >= 2 else (0, 11)
+                self.pad_protocol[player] = first + (self.pad_protocol[player] - first + 1) % count
+                self.pad_online[player] = True
+            else:
+                self.pad_online[player] = not self.pad_online[player]
+            self.pad_keys[player].clear()
+        elif down:
+            if not self.pad_online[player]:
+                return
+            self.pad_keys[player].add(usage)
+        else:
+            player = next((i for i, keys in enumerate(self.pad_keys) if usage in keys), None)
+            if player is None:
+                return
+            self.pad_keys[player].remove(usage)
+
+        def held(key):
+            return USAGES[key] in self.pad_keys[player]
+
+        def axis(low, high):
+            return 32767 * held(high) - 32768 * held(low) if held(high) != held(low) else 0
+
+        protocol = self.pad_protocol[player]
+        keys = "1234567890" if protocol == 4 else "1234567890g" if protocol in (1, 2, 5) else "1234567890gh"
+        buttons = sum(1 << i for i, key in enumerate(keys) if held(key))
+        if protocol == 6:  # Switch Pro exposes digital ZL and ZR too.
+            buttons |= (held("q") << 12) | (held("e") << 13)
+        if protocol == 10:  # F310 D-mode triggers are digital buttons 7 and 8.
+            buttons |= (held("q") << 6) | (held("e") << 7)
+        hat = sum(bit for key, bit in KEYS.items() if key != "space" and held(key))
+        self.gamepad(player % 2, self.pad_online[player], buttons, hat,
+                     axis("a", "d"), axis("w", "s"), axis("j", "l"), axis("i", "k"),
+                     255 * (held("q") or (protocol == 10 and held("7"))),
+                     255 * (held("e") or (protocol == 10 and held("8"))), protocol=protocol)
 
     def key(self, keysym, down):
         usage = USAGES.get(keysym.lower() if len(keysym) == 1 else keysym)
@@ -83,6 +151,8 @@ class Game:
             self.held.remove(usage)
         mods = sum(1 << (k - 224) for k in self.held if 224 <= k < 232)
         self.lib.post_key(usage, mods, down)
+        if self.pad_player is not None and usage in PAD_KEYS:
+            self._pad_key(usage, down)
 
     def move(self, x, y):
         if self.position and self.position != (x, y):
@@ -166,6 +236,10 @@ def play(name, lcd="on"):
             if name == "InputMonitor" else "Arrows   /   Space to fire   /   Esc to exit")
     if name == "MouseTest":
         hint = "Left to hit   /   Right for slow reads   /   Wheel for speed   /   Esc to exit"
+    if name == "GamepadTest":
+        hint = ("{}    Tab player   /   T USB or BT   /   P type   /   C connection   /   Esc exit\n"
+                "WASD + IJKL sticks   /   Arrows D-pad   /   Q E triggers   /   1-0 buttons   /   G H buttons 11-12\n"
+                "F1 F2 maps   /   F3 checks   /   F4 F5 view USB or BT   /   Enter select   /   Delete clear   /   Backspace cancel")
     status = tk.Label(window, text=hint,
                       bg="#202a41", fg="white", pady=9)
     status.pack(fill="x")
@@ -239,6 +313,9 @@ def play(name, lcd="on"):
             screen.image = tk.PhotoImage(data=b"P6\n320 240\n255\n" + pixels, format="PPM")
             screen.configure(image=screen.image)
         status.configure(fg=PALETTE[11] if game.lib.divider() else PALETTE[15])
+        if game.pad_player is not None:
+            transport = "BT" if game.pad_player >= 2 else "USB"
+            status.configure(text=hint.format(f"P{game.pad_player % 2 + 1} {transport}"))
         window.after(16, redraw)
 
     redraw()

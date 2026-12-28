@@ -11,6 +11,14 @@ no signing key, firmware build or Z80 code.
 
 [First game](docs/GUIDE.md) · [API reference](docs/API.md) · [Test checklist](docs/TESTING.md) · [License](LICENSE)
 
+## SD card access
+
+On firmware with [SD-wide file access](docs/API.md#sd-paths), every native
+game can read and overwrite files anywhere on the SD card without a prompt.
+This includes games launched over the network. Run trusted games and back
+up important files. Use `/Shared/data.bin` for a shared file or `data.bin`
+for a game-relative file.
+
 ## PICO9918 graphics
 
 For 128 KiB of VRAM, select **Base VDP → V9938L** in the PICO9918
@@ -82,6 +90,8 @@ You can also rebuild the examples from the included source.
 | [FlashDemo](examples/FlashDemo/main.c) | Move the diamond with Left and Right. | Flash code, a sprite stored in flash and mutable RAM state |
 | [MouseTest](examples/MouseTest/README.md) | Click ten targets. Turn the wheel for speed and right-click for slow reads. | Relative motion, drag position, button transitions and connection status |
 | [InputMonitor](examples/InputMonitor/README.md) | Move the mouse, hold a key and toggle each lock. Fire switches between live and 500 ms reads. | Signed totals, button edges, held keys, repeats, lock state and queue overflow |
+| [USB Detective](examples/USBDetective/README.md) | Compare splitters, hubs and power supplies on config 1. Left and Right switch pages. | USB identity, power flags, packet counts, event history and numbered reports on SD |
+| [GamepadTest](examples/GamepadTest/README.md) | Test two USB or Bluetooth players. Hold Up and a button for one second to map controls, Down and a button for checks. | Generic HID, Xbox, Switch Pro, PlayStation and 8BitDo. Includes stick sweeps, trigger peaks, button edges, dead zones and saved layouts. |
 
 Use controller 1. **Fire** is the left button. **Arm** is the right button
 and returns to the browser in these examples.
@@ -156,6 +166,7 @@ directly on your computer. The EvoSD sandbox applies on the cartridge.
 python evo.py preview StarCatch
 python evo.py preview MouseTest
 python evo.py preview InputMonitor
+python evo.py preview GamepadTest
 python evo.py preview LCDMeter
 python evo.py preview LCDCanvas
 python evo.py preview MyGame
@@ -167,13 +178,14 @@ text and sprites. A second panel appears when the game draws on the LCD.
 The footer flashes for sound. See [preview limits](docs/TESTING.md)
 before using advanced firmware calls.
 
-## Build all nine examples
+## Build all eleven examples
 
 ```sh
 python evo.py build all
 ```
 
-Each output is in `build/<name>/<name>.evo`. The `.elf` beside it is for
+Most outputs use `build/<name>/<name>.evo`. USB Detective uses
+`build/USBDetective/USB Detective.evo`. The `.elf` beside each app is for
 inspection on your computer. Copy the `.evo`, any matching `.evx` and `.evd`,
 and your own game assets into the same game folder on SD.
 

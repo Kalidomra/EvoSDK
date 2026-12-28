@@ -111,7 +111,7 @@ See the [LCD reference](API.md#cartridge-lcd) for buffer sizes and byte order.
 
 ## Save a high score
 
-Launch the game in its own folder. [Star Catch](../examples/StarCatch/main.c)
+A separate folder per game helps avoid save name collisions. [Star Catch](../examples/StarCatch/main.c)
 opens `best.dat` with mode `0x01` to read or `0x0a` to replace the file.
 It checks the handle, transfer size and close result on write. The saved value
 is a four-byte little-endian unsigned score. A failed save leaves the game

@@ -2,6 +2,342 @@
 from tools.preview import Game
 
 
+def check_pad_mapping(game):
+    """Check the four game-facing controller bytes separately from raw HID."""
+    def expect(joy=0, key=0, joy2=0, key2=0):
+        assert game.step()
+        got = tuple(game.lib.controller_byte(i) for i in range(4))
+        assert got == (joy, joy2, key, key2), got
+
+    game.gamepad(0)
+    game.gamepad(1)
+    expect()
+    for x, direction in ((13107, 0), (13108, 2), (10000, 2), (9830, 0),
+                         (-13108, 8), (-10000, 8), (-9830, 0)):
+        game.gamepad(0, lx=x)
+        expect(direction)
+    game.gamepad(0, lx=-32768, ly=32767)
+    game.gamepad(0, lx=-32768, ly=32767, hat=3)
+    expect(3)  # A held D-pad beats an earlier stick tap.
+    game.gamepad(0, lx=-32768, ly=32767)
+    expect(12)
+    game.gamepad(0)
+    for player in (0, 1):
+        game.gamepad(player, buttons=3, hat=8)
+        game.gamepad(player)
+    expect(72, 64, 72, 64)
+    expect()  # Taps last exactly one poll.
+
+    for button, code in zip((4, 8, 16, 32), (2, 8, 6, 9)):
+        game.gamepad(0, buttons=button | 2)
+        game.gamepad(0)
+        expect(key=code | 64)
+        expect()
+    for i, digit in enumerate((2, 8, 3, 13, 12, 1, 10, 14, 4, 5)):
+        button = 1 << i if i < 6 else 0
+        hat = 1 << (i - 6) if i >= 6 else 0
+        game.gamepad(1, buttons=64 | button, hat=hat)
+        expect(key2=digit)
+        game.gamepad(1, buttons=button, hat=hat)  # Select released first.
+        expect()
+        game.gamepad(1)
+        expect()
+        game.gamepad(1, buttons=button, hat=hat)
+        expect(joy2=hat | (64 if i == 0 else 0), key2=(0, 64, 2, 8, 6, 9, 0, 0, 0, 0)[i])
+        game.gamepad(1)
+        expect()
+    game.gamepad(1, buttons=65, lx=-32768)
+    game.gamepad(1, online=False)
+    game.gamepad(1, buttons=1, lx=-10000)
+    expect(joy2=64)  # No previous digit, shifted mask or hysteresis on reconnect.
+    game.gamepad(1)
+    expect()
+
+
+def check_control_editor(game):
+    def tick(count=1):
+        for _ in range(count):
+            assert game.step()
+
+    def key(name):
+        game.key(name, True)
+        tick()
+        game.key(name, False)
+        tick()
+
+    def move(d, times=1):
+        for _ in range(times):
+            game.gamepad(1, hat=d)
+            tick()
+            game.gamepad(1)
+            tick()
+
+    def learn(**report):
+        # A held confirmation must not learn itself.
+        game.gamepad(1, buttons=1)
+        tick(3)
+        assert "RELEASE ALL" in game.row(21)
+        game.gamepad(1)
+        tick()
+        assert "MOVE ONE" in game.row(21)
+        game.gamepad(1, **report)
+        tick()
+        game.gamepad(1)
+        tick()
+
+    game.gamepad(0)
+    game.gamepad(1, buttons=2, hat=1)
+    tick(62)
+    game.gamepad(1)
+    tick()
+    assert "P2 CONTROLS" in game.row(1)
+    learn(hat=1)
+    assert "D-PAD   UP" in game.row(4)
+    move(4)
+    learn(lx=32000)
+    assert "L STICK RIGHT" in game.row(5)
+    move(4)
+    learn(ry=31000)
+    assert "R STICK DOWN" in game.row(6)
+    move(4)
+    learn(buttons=0x80000000)
+    assert "BTN 32" in game.row(7)
+    move(4)
+    learn(rt=180)
+    assert "RT TRIGGER" in game.row(8)
+    move(4)
+    learn(lt=140)
+    assert "LT TRIGGER" in game.row(9)
+    move(4, 7)
+    move(2)
+    assert "45%" in game.row(16)
+    move(4)
+    game.lib.fail_gamepad_save(1)
+    key("Return")
+    assert "SAVE FAILED" in game.row(21) and "P2 CONTROLS" in game.row(1)
+    game.lib.fail_gamepad_save(0)
+    key("Return")
+    assert "P2 SAVED" in game.row(22)
+    game.gamepad(1, online=False)
+    tick()
+    game.gamepad(1, rt=128, lt=128, lx=14000, ry=18000)
+    game.gamepad(0, rt=128, lt=128, lx=14000, ry=18000)
+    tick()
+    assert tuple(game.lib.controller_byte(i) for i in range(4)) == (2, 68, 0, 64)
+    game.gamepad(0)
+    game.gamepad(1)
+    tick()
+    key("F2")
+    assert "45%" in game.row(16)
+    key("Delete")
+    assert "UNBOUND" in game.row(4)
+    move(1)
+    key("Return")  # CANCEL
+    key("F2")
+    assert "D-PAD" in game.row(4)
+    key("Return")
+    tick(362)
+    assert "TIMED OUT" in game.row(21)
+    move(1, 2)
+    key("Return")  # DEFAULTS only changes the draft.
+    assert "40%" in game.row(16) and "AUTO" in game.row(4)
+    move(1)
+    key("Return")
+    key("F2")
+    assert "40%" in game.row(16)
+    game.gamepad(1, online=False)
+    tick()
+    assert "EDIT CANCELED" in game.row(22)
+    game.gamepad(1)
+    key("F2")
+    move(1, 4)
+    move(8, 7)
+    assert "10%" in game.row(16)
+    move(4)
+    key("Return")
+    for x, expected in ((3300, 2), (1800, 2), (1600, 0), (0, 0)):
+        game.gamepad(1, lx=x)
+        tick()
+        assert game.lib.controller_byte(1) == expected
+    game.gamepad(1, buttons=0x8001, hat=4, rx=-30000, rt=237)
+    tick(62)
+    assert "INPUT CHECK" in game.row(1) and "237" in game.row(11)
+    assert "--D-  F -  -" in game.row(21)
+    game.gamepad(1, buttons=4)
+    tick()
+    assert "----  - -  1" in game.row(21)
+    game.gamepad(1)
+    tick()
+    assert "---L" in game.row(7) and "03 DIFFERENT" in game.row(19)
+    key("F3")
+    assert "GAMEPAD TEST" in game.row(1)
+
+    # Keyboard-only access to every Bluetooth family. USB stays live on P1.
+    key("t")
+    assert "USB +BT" in game.row(2)
+    key("F4")
+    for family in ("GENERIC BT", "XBOX", "PLAYSTATION", "SWITCH"):
+        assert family in game.row(3) and "BT +USB" in game.row(2)
+        key("F1")
+        assert "BT" in game.row(2)
+        if family == "XBOX":
+            assert "BTN 11" in game.row(14)
+        key("BackSpace")
+        key("p")
+    key("p")  # BT Xbox
+    key("F1")
+    key("Return")
+    game.gamepad(0, buttons=1, protocol=12)
+    tick()
+    assert "SWAPPED" in game.row(21) and "BTN 01" in game.row(4) and "AUTO" in game.row(8)
+    game.gamepad(0, protocol=12)
+    tick()
+    for _ in range(3):
+        key("Up")
+    key("Return")
+    assert "P1 SAVED" in game.row(22)
+    game.gamepad(0, buttons=1, protocol=12)
+    tick()
+    assert game.lib.controller_byte(0) == 1
+    game.gamepad(0, buttons=2, hat=2, protocol=12)
+    tick(70)
+    assert "USB +BT" in game.row(2) and "GENERIC HID" in game.row(3)
+    game.gamepad(0, protocol=12)
+    game.gamepad(0, online=False)
+    tick()
+    assert "BT ON" in game.row(2)
+    # Auto-selecting BT must preserve a tap between frames and disconnect edges.
+    game.gamepad(0, buttons=8, protocol=12)
+    game.gamepad(0, protocol=12)
+    tick()
+    assert "+00000008" in game.row(19) and "-00000008" in game.row(20)
+    game.gamepad(0, buttons=16, protocol=12)
+    tick()
+    key("c")
+    assert "P1 OFFLINE" in game.row(2) and "-00000010" in game.row(20)
+    key("c")
+    key("F1")
+    assert "BTN 01" in game.row(4)
+    key("BackSpace")
+    key("c")
+    key("t")
+    assert "USB ON" in game.row(2)
+    print("GamepadTest passed raw learning, checks, deadzone, SD failure, reconnect, USB/BT and player isolation")
+
+
+def check_gamepads():
+    game = Game("GamepadTest")
+
+    def side(player, row):
+        pos = 1 + player * 16
+        return game.row(row)[pos:pos + 14].strip()
+
+    def tap(key):
+        game.key(key, True)
+        game.key(key, False)
+
+    game.lib.set_gamepad_api(0)
+    assert game.step() and "GAMEPAD API UNAVAILABLE" in game.row(10)
+    game.lib.set_gamepad_api(1)
+    assert game.step() and game.row(2).count("USB ON") == 2
+    assert game.row(3).count("GENERIC HID") == 2
+    assert list(game.sprites()) == [(8, 16, 0, 7), (28, 44, 1, 7), (84, 44, 1, 7),
+                                    (136, 16, 0, 11), (156, 44, 1, 11), (212, 44, 1, 11)]
+    # Press and release separate buttons on each player before the same read.
+    tap("1")
+    tap("Up")
+    tap("Tab")
+    tap("8")
+    tap("Right")
+    assert game.step()
+    for i, edges in enumerate(("00000001 U---", "00000080 -R--")):
+        assert side(i, 14) == "01 > .... ...."
+        assert side(i, 19) == "+" + edges and side(i, 20) == "-" + edges
+    for key in ("2", "Right", "Down", "l", "e"):
+        game.key(key, True)
+    tap("Tab")
+    for key in ("1", "a", "s", "q"):
+        game.key(key, True)
+    assert game.step() and "KEEP HOLDING" not in game.row(22)
+    assert side(0, 9) == "L-32768 +32767" and side(1, 10) == "R+32767 +00000"
+    assert side(0, 11) == "LT 255  RT 000" and side(1, 12) == "......  ======"
+    assert side(1, 13).endswith("-RD-") and side(0, 13).endswith("----")
+    assert side(0, 14).endswith("#... ....") and side(1, 14).endswith(".#.. ....")
+    assert list(game.sprites())[1][:2] == (19, 53) and list(game.sprites())[5][:2] == (221, 44)
+    tap("c")
+    assert game.step() and "P1 OFFLINE" in game.row(2)
+    assert side(0, 20).startswith("-00000001") and side(1, 14).endswith(".#.. ....")
+    assert len(list(game.sprites())) == 4
+    tap("c")
+    game.release()  # Focus loss, including player 2 while player 1 is selected.
+    assert game.step() and side(0, 20) == "-00000000 ----"
+    assert side(1, 20) == "-00000002 -RD-"
+    game.gamepad(0, buttons=0x80000000, lx=1234, ly=-2345, axes=3)
+    game.gamepad(1, buttons=0x10, lt=127, rt=192)
+    assert game.step() and side(0, 9) == "L+01234 -02345"
+    assert side(0, 10).split() == ["R", "--", "--"] and "N/A" in side(0, 13)
+    assert side(0, 17) == "25 > .... ...#" and side(0, 19) == "+80000000 ----"
+    assert side(1, 11) == "LT 127  RT 192" and side(1, 12) == "===...  =====."
+    check_pad_mapping(game)
+
+    # Mix two Xbox generations, change just P2, then return to a mixed HID hub.
+    tap("p")
+    for key in "149g":
+        game.key(key, True)
+    tap("Tab")
+    tap("p")
+    tap("p")
+    for key in "780h":
+        game.key(key, True)
+    assert game.step()
+    assert side(0, 3) == "XBOX 360" and side(1, 3) == "XBOX ONE"
+    assert side(0, 18) == "A..Y .... LS.." and side(0, 21) == "GUIDE#"
+    assert side(0, 19) == "+00000509 ----"
+    assert side(1, 13) == "D-PAD <>  ----" and side(1, 18) == ".... .... ..RS"
+    assert side(1, 19) == "+000002C0 ----" and side(1, 21) == "GUIDE."
+    game.release()
+    assert game.step() and side(0, 20) == "-00000509 ----"
+    tap("p")
+    for key in "1234567890gh":
+        game.key(key, True)
+    assert game.step() and side(1, 3) == "XBOX SERIES"
+    assert side(1, 18) == "ABXY LBRB LSRS" and side(1, 21) == "GUIDE#  SHARE#"
+    assert side(1, 14) == "01 > #### ####" and side(1, 15) == "09 > #### ...."
+    assert side(1, 19) == "+00000FFF ----" and side(1, 20) == "-00000000 ----"
+    assert all(game.row(y)[15:17] == "  " for y in range(2, 22))
+    game.release()
+    assert game.step() and side(1, 20) == "-00000FFF ----"
+    tap("g")
+    tap("h")
+    assert game.step() and side(1, 21) == "GUIDE.  SHARE."
+    assert side(1, 19) == "+00000C00 ----" and side(1, 20) == "-00000C00 ----"
+    tap("Tab")
+    for family in ("XBOX ONE", "XBOX SERIES", "XBOX ORIG", "360 RADIO", "SWITCH PRO",
+                   "PS4", "PS5", "8BITDO", "LOGITECH D", "GENERIC HID"):
+        tap("p")
+        assert game.step() and side(0, 3) == family
+        if family in ("PS4", "PS5", "SWITCH PRO", "LOGITECH D"):
+            game.key("F1", True)
+            expected = {"LOGITECH D": "A", "SWITCH PRO": "B"}.get(family, "CROSS")
+            assert game.step() and expected == game.row(8)[23:].strip()
+            game.key("F1", False)
+            game.key("BackSpace", True)
+            assert game.step()
+            game.key("BackSpace", False)
+            assert game.step()
+    assert game.step() and side(0, 3) == "GENERIC HID" and side(1, 3) == "XBOX SERIES"
+    check_control_editor(game)
+    game.gamepad(1, buttons=3, protocol=3)
+    assert game.step() and "KEEP HOLDING" in game.row(22)
+    game.gamepad(1, buttons=2, protocol=3)
+    assert game.step() and "KEEP HOLDING" not in game.row(22)
+    game.gamepad(1, buttons=3, protocol=3)
+    for _ in range(120):
+        assert game.step()
+    assert not game.step()
+    print("GamepadTest passed HID, Xbox 360/One/Series, Guide, Share, two players, axes, taps, keypad, reconnect and exit")
+
+
 def check_input():
     game = Game("InputMonitor")
     game.lib.set_keyboard_api(0)
@@ -250,6 +586,7 @@ def run():
     print("FujiNet passed offline preview and exit")
     check_input()
     check_mouse_test()
+    check_gamepads()
     check_lcd()
     hello = Game("HelloEvo")
     assert hello.step() and "EVO SDK" in hello.row(4)

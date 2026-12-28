@@ -61,6 +61,10 @@ enum { EVO_IGM_MAIN, EVO_IGM_SAVE, EVO_IGM_LOAD, EVO_IGM_CONTROLS,
 #define EVO_NATIVE_V9938 (1u << 6) /* base VDP, independent of F18A unlock */
 #define EVO_NATIVE_HID (1u << 7)
 #define EVO_NATIVE_KEYBOARD (1u << 8)
+#define EVO_NATIVE_GAMEPAD (1u << 9)
+#define EVO_NATIVE_GAMEPAD_MAP (1u << 10)
+#define EVO_NATIVE_USB_DIAGNOSTICS (1u << 11)
+#define EVO_NATIVE_SD_PATHS (1u << 12) /* Native SD absolute and parent paths */
 enum { EVO_FN_COMMAND, EVO_FN_READ, EVO_FN_STATUS, EVO_FN_PEEK, EVO_FN_RESET,
        EVO_FN_TIME, EVO_FN_ADAPTER };
 typedef struct { uint8_t century, year, month, day, hour, minute, second; } EvoFnTime;
@@ -317,6 +321,43 @@ typedef struct {
     uint8_t sha256[32];
 } EvoAssetCacheInfo_t;
 
+/* Read-only USB host snapshot. Index 0 is the root, 1..7 are hub ports.
+ * status holds USB hub wPortStatus bits, not a voltage measurement. */
+#define EVO_USB_EVENTS 24u
+#define EVO_USB_PORTS 8u
+enum { EVO_USB_EMPTY, EVO_USB_ENUM, EVO_USB_READY, EVO_USB_UNSUPPORTED, EVO_USB_FAILED };
+enum { EVO_USB_KEYBOARD=1, EVO_USB_MOUSE=2, EVO_USB_PAD=4, EVO_USB_HUB=8 };
+enum { EVO_USB_VBUS, EVO_USB_ATTACH, EVO_USB_DETACH, EVO_USB_RESET,
+       EVO_USB_ONLINE, EVO_USB_ERROR, EVO_USB_PORT, EVO_USB_ID, EVO_USB_PROBE_ERROR,
+       EVO_USB_HUB_STATUS, EVO_USB_RETRY, EVO_USB_UNHANDLED };
+typedef struct {
+    uint16_t vendor, product, revision, status;
+    uint8_t speed, kinds, state, mps; /* speed 1 low, 2 full, 3 high */
+    uint8_t device_class, probe, valid_id, status_valid; /* probe 1 pending, 2 done, 3 partial */
+    uint32_t packets; /* successful interrupt IN data packets, no input contents */
+    uint16_t usb_version;
+    uint8_t attributes, power_units, interfaces, pipes, subclass, protocol;
+    char manufacturer[24], model[32];
+} EvoUsbDevice_t;
+typedef struct {
+    uint32_t ms;
+    uint16_t a, b;
+    uint8_t port, event, stage, reserved;
+} EvoUsbEvent_t;
+typedef struct {
+    uint32_t ms, sequence;
+    uint16_t resets, errors, hub_status;
+    uint8_t active, vbus, connected, ports, stage, hub_valid;
+    uint16_t hub_flags;
+    uint8_t advertised_ports, hub_current_ma, power_good_units, nonremovable;
+    uint16_t vbus_losses, disconnects;
+    EvoUsbDevice_t device[EVO_USB_PORTS];
+} EvoUsbBus_t;
+typedef struct {
+    EvoUsbBus_t bus;
+    EvoUsbEvent_t events[EVO_USB_EVENTS]; /* newest at (sequence-1) % EVO_USB_EVENTS */
+} EvoUsbDiagnostics_t;
+
 #define EVO_HID_USB       1u
 #define EVO_HID_BLUETOOTH 2u
 #define EVO_MOUSE_LEFT    1u
@@ -347,6 +388,88 @@ typedef struct {
     uint8_t keys[32]; /* USB and Bluetooth keyboard usages, including modifiers */
     uint8_t modifiers, locks, repeat_usage, repeat_count;
 } EvoKeyboard_t;
+
+/* USB and Bluetooth gamepads. HID buttons follow usage numbers. USB
+ * Xbox pads use the layout below, with Back/View = SELECT and Start/Menu = START. */
+#define EVO_GAMEPAD_COUNT 2u
+#define EVO_PAD_HID         0u
+#define EVO_PAD_XBOX360     1u
+#define EVO_PAD_XBOX_ONE    2u
+#define EVO_PAD_XBOX_SERIES 3u
+#define EVO_PAD_XBOX_ORIGINAL 4u
+#define EVO_PAD_XBOX360_WIRELESS 5u
+#define EVO_PAD_SWITCH_PRO 6u
+#define EVO_PAD_PS4 7u
+#define EVO_PAD_PS5 8u
+#define EVO_PAD_8BITDO 9u
+#define EVO_PAD_LOGITECH_D 10u
+#define EVO_PAD_BT_GENERIC 11u
+#define EVO_PAD_BT_XBOX 12u
+#define EVO_PAD_BT_PS 13u
+#define EVO_PAD_BT_SWITCH 14u
+#define EVO_PAD_FORCE_BT 0x80u /* OR into player to select only its Bluetooth pad */
+#define EVO_PAD_A       (1u << 0)
+#define EVO_PAD_B       (1u << 1)
+#define EVO_PAD_X       (1u << 2)
+#define EVO_PAD_Y       (1u << 3)
+#define EVO_PAD_LB      (1u << 4)
+#define EVO_PAD_RB      (1u << 5)
+#define EVO_PAD_SELECT  (1u << 6)
+#define EVO_PAD_START   (1u << 7)
+#define EVO_PAD_LS      (1u << 8)
+#define EVO_PAD_RS      (1u << 9)
+#define EVO_PAD_GUIDE   (1u << 10)
+#define EVO_PAD_SHARE   (1u << 11)
+#define EVO_PAD_LT      (1u << 12)
+#define EVO_PAD_RT      (1u << 13)
+#define EVO_PAD_UP      1u
+#define EVO_PAD_RIGHT   2u
+#define EVO_PAD_DOWN    4u
+#define EVO_PAD_LEFT    8u
+#define EVO_PAD_AXIS_LX  1u
+#define EVO_PAD_AXIS_LY  2u
+#define EVO_PAD_AXIS_RX  4u
+#define EVO_PAD_AXIS_RY  8u
+#define EVO_PAD_AXIS_LT 16u
+#define EVO_PAD_AXIS_RT 32u
+#define EVO_PAD_HAT     64u
+
+typedef struct {
+    uint32_t buttons, pressed, released; /* usages 1..32, bit 0 first */
+    int16_t left_x, left_y, right_x, right_y; /* positive right/down */
+    uint8_t left_trigger, right_trigger; /* 0..255 */
+    uint8_t dpad, dpad_pressed, dpad_released;
+    uint8_t connected : 1, protocol : 7; /* EVO_PAD_* family when connected */
+    uint8_t source, axes;
+} EvoGamepad_t;
+
+#define EVO_PAD_MAP_GET      0u
+#define EVO_PAD_MAP_DEFAULTS 1u
+#define EVO_PAD_MAP_SAVE     2u
+#define EVO_PAD_BIND_COUNT   12u
+#define EVO_PAD_SOURCE_MAX   50u
+enum {
+    EVO_PAD_BIND_UP, EVO_PAD_BIND_RIGHT, EVO_PAD_BIND_DOWN, EVO_PAD_BIND_LEFT,
+    EVO_PAD_BIND_FIRE, EVO_PAD_BIND_ARM, EVO_PAD_BIND_1, EVO_PAD_BIND_2,
+    EVO_PAD_BIND_STAR, EVO_PAD_BIND_HASH, EVO_PAD_BIND_SELECT, EVO_PAD_BIND_MENU
+};
+enum {
+    EVO_PAD_SRC_OFF = 0,
+    EVO_PAD_SRC_UP = 33, EVO_PAD_SRC_RIGHT, EVO_PAD_SRC_DOWN, EVO_PAD_SRC_LEFT,
+    EVO_PAD_SRC_L_UP, EVO_PAD_SRC_L_RIGHT, EVO_PAD_SRC_L_DOWN, EVO_PAD_SRC_L_LEFT,
+    EVO_PAD_SRC_R_UP, EVO_PAD_SRC_R_RIGHT, EVO_PAD_SRC_R_DOWN, EVO_PAD_SRC_R_LEFT,
+    EVO_PAD_SRC_LT, EVO_PAD_SRC_RT, EVO_PAD_SRC_AUTO_UP, EVO_PAD_SRC_AUTO_RIGHT,
+    EVO_PAD_SRC_AUTO_DOWN, EVO_PAD_SRC_AUTO_LEFT
+};
+/* Digital outputs, in order: Up, Right, Down, Left, Fire, Arm, keypad
+ * 1, 2, *, #, Select (keypad modifier), Start (menu). Binding sources:
+ * 0 disabled, 1..32 raw buttons, 33..36 D-pad, 37..40 L stick, 41..44 R
+ * stick, 45/46 LT/RT, 47..50 D-pad or L stick. Directions follow URDL. */
+typedef struct {
+    uint16_t vendor, product;
+    uint8_t protocol, deadzone; /* stick threshold percent, 10..90 */
+    uint8_t bind[EVO_PAD_BIND_COUNT];
+} EvoGamepadMap_t;
 
 static inline bool evo_key_held(const EvoKeyboard_t *state, uint8_t usage)
 {
@@ -464,7 +587,8 @@ typedef struct {
     /* Installs the ROM declared by the local app's .romlink sidecar.
      * Scratch belongs to the app and is overwritten during verification. */
     int32_t  (*https_fetch_rom)(void *scratch, uint32_t capacity);
-    /* List immediate matching files from the actual launch directory.
+    /* List launch files by extension. EVO_NATIVE_SD_PATHS also accepts
+     * a directory-qualified SD filter such as "/Music/.sid".
      * Returns the count, or -1. Each output slot is a NUL-terminated name. */
     int32_t  (*file_list_launch)(const char *extension, char *names,
                                  uint32_t count, uint32_t stride);
@@ -547,6 +671,10 @@ typedef struct {
     bool (*read_key_event)(EvoKeyEvent_t *out);
     /* EVO_NATIVE_KEYBOARD. Sampling consumes only the pending repeat count. */
     bool (*read_keyboard)(EvoKeyboard_t *out);
+    /* EVO_NATIVE_GAMEPAD. Per-player edge masks are independent of poll_input. */
+    bool (*read_gamepad)(uint8_t player, EvoGamepad_t *out);
+    bool (*gamepad_map)(uint8_t player, uint8_t op, EvoGamepadMap_t *map);
+    bool (*usb_diagnostics)(EvoUsbDiagnostics_t *out);
 } EvoAPI_t;
 
 /* Controller and Bluetooth polling never require this call. The opt-in
@@ -582,6 +710,38 @@ static inline bool evo_has_keyboard(const EvoAPI_t *api)
 {
     return evo_has_hid(api) && (api->launch_settings & EVO_NATIVE_KEYBOARD) &&
            api->read_keyboard;
+}
+
+static inline bool evo_usb_diagnostics(const EvoAPI_t *api, EvoUsbDiagnostics_t *out)
+{
+    return out && evo_api_is_compatible(api) && (api->flags & EVO_API_FLAG_LAUNCH_SETTINGS) &&
+           (api->launch_settings & EVO_NATIVE_USB_DIAGNOSTICS) && api->usb_diagnostics &&
+           api->usb_diagnostics(out);
+}
+
+static inline bool evo_has_gamepad(const EvoAPI_t *api)
+{
+    return evo_api_is_compatible(api) && (api->flags & EVO_API_FLAG_LAUNCH_SETTINGS) &&
+           (api->launch_settings & EVO_NATIVE_GAMEPAD) &&
+           api->read_gamepad;
+}
+
+/* Players 0 and 1 prefer USB and fall back to paired Bluetooth. OR in
+ * EVO_PAD_FORCE_BT for Bluetooth only. True even for a disconnected slot. */
+static inline bool evo_read_gamepad(const EvoAPI_t *api, uint8_t player, EvoGamepad_t *out)
+{
+    return (player & ~EVO_PAD_FORCE_BT) < EVO_GAMEPAD_COUNT && out && evo_has_gamepad(api) &&
+           api->read_gamepad(player, out);
+}
+
+/* Read the current or factory map before editing. Save matches its identity
+ * to the connected device. Only SAVE performs synchronous SD I/O. */
+static inline bool evo_gamepad_map(const EvoAPI_t *api, uint8_t player,
+                                   uint8_t op, EvoGamepadMap_t *map)
+{
+    return (player & ~EVO_PAD_FORCE_BT) < EVO_GAMEPAD_COUNT && op <= EVO_PAD_MAP_SAVE && map &&
+           evo_has_gamepad(api) && (api->launch_settings & EVO_NATIVE_GAMEPAD_MAP) &&
+           api->gamepad_map && api->gamepad_map(player, op, map);
 }
 
 /* True means the snapshot is available, including when no key is down. */

@@ -2,6 +2,32 @@
 
 [Overview](../README.md) | [API reference](API.md) | [Testing](TESTING.md)
 
+## Native SD file access
+
+Firmware with `EVO_NATIVE_SD_PATHS` allows any native game to read and write
+any SD file, including from a network launch. Use [absolute SD paths](API.md#sd-paths)
+for shared files. Existing relative saves keep their original locations.
+
+## Two-player USB and Bluetooth gamepads
+
+- [Controller support](API.md#controller-families) includes original Xbox,
+  360 wired and USB receiver, One, Series X/S, Switch Pro, DualShock 4,
+  DualSense, 8BitDo, Logitech F310 and generic USB HID. Bluetooth supports Classic and BLE HID.
+- [`evo_read_gamepad()`](API.md#two-usb-and-bluetooth-gamepads) returns a
+  cached 28-byte snapshot with transport, protocol, sticks, triggers and
+  latched edges. Use `EVO_PAD_FORCE_BT` to select Bluetooth alongside USB.
+- [`evo_gamepad_map()`](API.md#saving-a-mapping) reads the active or default
+  layout and saves digital controls for a player and model on SD.
+- [GamepadTest](../examples/GamepadTest/README.md) adds a checklist and
+  control editor to the two-player live view. The desktop preview simulates
+  both transports and keeps saved layouts for the preview session.
+
+## USB diagnostics
+
+On config 1, [USB Detective](../examples/USBDetective/README.md) uses
+[USB diagnostics](API.md#usb-diagnostics) to inspect devices, hub ports,
+power flags and host events. Save numbered reports to SD for comparison.
+
 ## Buffered HID input
 
 - [Held keys, repeat and locks](API.md#held-keys-repeat-and-locks) are

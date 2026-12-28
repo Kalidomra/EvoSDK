@@ -38,7 +38,7 @@ Do not copy or reorder the table fields.
 
 `poll_input()` updates four active-high controller bytes in `input[4]` and
 preserves the previous values in `prev_input[4]`. The firmware merges both
-physical joystick/keypad ports, Bluetooth controller input, physical ADAM
+physical joystick/keypad ports, USB and Bluetooth controllers, physical ADAM
 keyboard events, and USB and Bluetooth keyboard events. To request physical ADAM
 keyboard input, call `evo_enable_adam_keyboard(api)` during initialization
 before the first input poll. Check the result before relying on that keyboard.
@@ -69,6 +69,175 @@ F6-F9 `0x1e`-`0x21`, F1-F5 `0x22`-`0x26`, F10-F12 `0x27`-`0x29`, Shift+F1/F2
 II appear as Shift+F1 and Shift+F2. Shift+SmartKey III-VI appear as F9-F12.
 During a native Evo app session, USB and Bluetooth Shift+F3-F6 emit those same F9-F12
 events.
+
+### Two USB and Bluetooth gamepads
+
+On config 1, plug a pad into the powered OTG adapter's data port or use
+one USB hub for two pads. USB pads take the first free slot. Unplugging
+P1 leaves P2 in place. Pair Bluetooth pads in EvoSD before launch.
+[GamepadTest](../examples/GamepadTest/README.md) shows both players,
+checks travel and button presses, and edits saved mappings.
+
+Use `evo_has_gamepad(api)` to check the native `EVO_NATIVE_GAMEPAD` feature.
+The firmware collects reports asynchronously. A read returns immediately
+and needs no preceding `poll_input()` or app interrupt. Player 0 is P1 and
+player 1 is P2. A USB pad takes priority over the Bluetooth pad with the
+same player number. Use `player | EVO_PAD_FORCE_BT` to select that Bluetooth
+pad explicitly. For example, a game can read USB P1 with selector 0 and
+assign Bluetooth P1 to the other player with selector `EVO_PAD_FORCE_BT`.
+Check `source` before doing a second read so you do not read one pad twice.
+
+```c
+EvoGamepad_t pad;
+for (uint8_t player = 0; player < EVO_GAMEPAD_COUNT; ++player) {
+    if (!evo_read_gamepad(api, player, &pad)) continue;
+    // player 0 is P1, player 1 is P2. Releases can arrive on disconnect.
+    if (pad.pressed & EVO_PAD_A) { /* count one tap */ }
+    if (!pad.connected) continue;
+    if (pad.buttons & EVO_PAD_A) { /* fire while held */ }
+    if (pad.dpad & EVO_PAD_UP) { /* move up */ }
+}
+```
+
+A valid read returns true even when idle or disconnected. An invalid slot,
+null destination or unavailable service returns false. Use the snapshot
+only on success. The fields of `EvoGamepad_t` are as follows.
+
+| Fields | Meaning |
+| --- | --- |
+| `connected`, `source` | Present and either `EVO_HID_USB` or `EVO_HID_BLUETOOTH` when connected. Both zero offline. |
+| `protocol` | The [controller family](#controller-families) while connected. |
+| `buttons`, `pressed`, `released` | Held, pressed and released button masks. HID buttons 1–32 occupy bits 0–31. Buttons 1–8 are `EVO_PAD_A`, `EVO_PAD_B`, `EVO_PAD_X`, `EVO_PAD_Y`, `EVO_PAD_LB`, `EVO_PAD_RB`, `EVO_PAD_SELECT` and `EVO_PAD_START`. Printed labels may differ. |
+| `dpad`, `dpad_pressed`, `dpad_released` | Held and edge masks. `EVO_PAD_UP`, `EVO_PAD_RIGHT`, `EVO_PAD_DOWN` and `EVO_PAD_LEFT` are 1, 2, 4 and 8. Diagonals combine two bits. |
+| `left_x`, `left_y`, `right_x`, `right_y` | Latest signed positions from -32768 to 32767. Right and down are positive. |
+| `left_trigger`, `right_trigger` | Latest analog travel from 0 to 255. Digital triggers may appear in the button mask. |
+| `axes` | Presence bits `EVO_PAD_AXIS_LX`, `EVO_PAD_AXIS_LY`, `EVO_PAD_AXIS_RX`, `EVO_PAD_AXIS_RY`, `EVO_PAD_AXIS_LT`, `EVO_PAD_AXIS_RT` and `EVO_PAD_HAT`. Missing axes read zero. |
+
+On generic HID pads, X/Y drive the left stick. Rx/Ry drive the right stick when present, with
+Z/Rz as triggers. Without Rx/Ry, Z/Rz drive the right stick. Explicit
+brake/accelerator fields take priority for the triggers. A hat or discrete
+D-pad reports direction bits. A directional pad wired as X/Y moves the
+left stick instead.
+
+Each read clears only the selected device's four edge masks. A quick tap sets both
+press and release bits. Repeated transitions of the same kind coalesce.
+Unplugging releases held controls and centers the axes. Reconnecting starts
+a fresh snapshot. `clear_input()` clears pending edges for both players.
+
+#### Controller families
+
+| Protocol | Input layout |
+| --- | --- |
+| `EVO_PAD_HID` | USB HID Game Pad or Joystick. Buttons use HID usage numbers. |
+| `EVO_PAD_LOGITECH_D` | Logitech Dual Action and F310 D mode (`046d:c216`). Eight-byte reports work without a report descriptor. X, A, B, Y occupy buttons 1–4. LT and RT are buttons 7 and 8 with levels 0 or 255. |
+| `EVO_PAD_8BITDO` | 8BitDo USB HID, vendor `2dc8`. Uses the report descriptor. X mode and Switch emulation use their respective protocols when identified as such. |
+| `EVO_PAD_SWITCH_PRO` | Wired Switch Pro or compatible `057e:2009` emulation. Includes USB startup, stick calibration when provided, and full report 0x30. |
+| `EVO_PAD_PS4`, `EVO_PAD_PS5` | USB DualShock 4 and DualSense, including Edge. Sony product IDs `05c4`, `09cc`, `0ce6` and `0df2`, report 1. |
+| `EVO_PAD_XBOX_ORIGINAL` | Original Xbox XID with a USB adapter. A controller containing a hub needs the OTG data port directly because the host supports one hub tier. |
+| `EVO_PAD_XBOX360`, `EVO_PAD_XBOX360_WIRELESS` | Wired 360 including compatible X-mode pads, or the first two controller interfaces of a 360 USB wireless gaming receiver. A Play & Charge cable alone carries no controller input. |
+| `EVO_PAD_XBOX_ONE`, `EVO_PAD_XBOX_SERIES` | Wired GIP with a USB data cable. |
+| `EVO_PAD_BT_GENERIC`, `EVO_PAD_BT_XBOX`, `EVO_PAD_BT_PS`, `EVO_PAD_BT_SWITCH` | Classic or BLE HID Game Pad / Joystick using the paired slot. The detected profile is a layout hint. Actual controls depend on the device's HID reports. |
+
+USB Switch Pro buttons 1–4 are B, A, Y, X in positional order, then
+L, R, Minus, Plus, stick clicks, Home, Capture, ZL and ZR. ZL and ZR
+also report trigger levels of 0 or 255. USB PlayStation buttons 1–4 are
+Square, Cross, Circle and Triangle, then L1, R1, L2, R2, Share/Create,
+Options, L3, R3, PS and touchpad click. DualSense adds mute on 15.
+Bluetooth follows the reported HID usages even when the same model uses
+a different USB layout. Use the live grid to identify each control.
+
+#### Xbox input
+
+Use a wired Xbox 360 controller or a USB **data** cable for Xbox One
+and Series X/S. On switchable pads, the wired 360 interface is often
+called XInput or X mode. One and Series use the Xbox Game Input Protocol
+(GIP). The firmware handles startup and Guide acknowledgements. Both
+families report the same stick orientation, triggers from 0 to 255 and
+independent D-pad bits. Check `connected` before interpreting `protocol`.
+
+| Evo button | Mask | Xbox control |
+| --- | --- | --- |
+| 1–4 | `EVO_PAD_A`, `EVO_PAD_B`, `EVO_PAD_X`, `EVO_PAD_Y` | A, B, X, Y |
+| 5–6 | `EVO_PAD_LB`, `EVO_PAD_RB` | Left and right bumpers |
+| 7–8 | `EVO_PAD_SELECT`, `EVO_PAD_START` | Back/View and Start/Menu |
+| 9–10 | `EVO_PAD_LS`, `EVO_PAD_RS` | Left and right stick clicks |
+| 11 | `EVO_PAD_GUIDE` | Xbox logo |
+| 12 | `EVO_PAD_SHARE` | Share on the Microsoft Series X/S controller |
+
+GamepadTest shows the detected protocol. The Series label and Share
+mapping use Microsoft USB ID `045e:0b12`. Other compatible GIP devices
+report the Xbox One layout. Third-party controllers may require their own
+initialization. Original XID reports A/B/X/Y and White/Black as digital
+buttons 1–6. Triggers stay analog. The 360 receiver reports each controller's
+connection independently. Rumble, headset audio and Elite paddle extensions
+are outside this input driver.
+
+#### Digital mapping
+
+`poll_input()` reads the controllers independently of the raw edge masks.
+The default D-pad takes priority over the left stick. A stick direction
+engages past 40% travel and releases at 30%. The table shows defaults
+for generic USB HID, USB Xbox and USB Switch Pro.
+
+| USB input | ColecoVision action |
+| --- | --- |
+| 1, 2 | Fire, Arm |
+| 3, 4, 5, 6 | Keypad 1, 2, *, # |
+| Hold 7 and press 1 through 6 | Keypad 1 through 6 |
+| Hold 7 and press Up, Right, Down, Left | Keypad 7, 8, 9, 0 |
+| 8 | In-game menu until the app reads this player's raw snapshot |
+
+The first raw read reserves the selected device's menu action for the app
+until exit. All 32 buttons remain available. The cartridge MENU button
+still works. Original-mode cartridge ROMs read the physical console ports
+directly.
+
+#### Saving a mapping
+
+Use `evo_gamepad_map()` with the same player selectors as the raw read.
+It requires `EVO_NATIVE_GAMEPAD_MAP` and a connected controller.
+`EVO_PAD_MAP_GET` returns the current map. `EVO_PAD_MAP_DEFAULTS` returns
+a draft of the factory layout. Neither changes the live controls.
+`EVO_PAD_MAP_SAVE` validates and saves the map, then applies it. Only
+SAVE performs synchronous SD I/O. Call it on confirmation outside the
+rendering loop. A failed save returns false and keeps the previous map.
+
+```c
+EvoGamepadMap_t map;
+if (evo_gamepad_map(api, 0, EVO_PAD_MAP_GET, &map)) {
+    map.bind[EVO_PAD_BIND_FIRE] = EVO_PAD_SRC_LT;
+    map.deadzone = 35;
+    bool saved = evo_gamepad_map(api, 0, EVO_PAD_MAP_SAVE, &map);
+    if (!saved) { /* show a retry prompt */ }
+}
+```
+
+Keep `vendor`, `product` and `protocol` unchanged. The firmware matches those
+fields and the player number. `deadzone` is a percentage from 10 to 90.
+The release point is ten percentage points lower, or half the threshold
+for settings below 20%. The twelve `bind[]` entries in order are Up,
+Right, Down, Left, Fire, Arm, keypad 1, 2, *, #, Select and Start.
+
+| Binding value | Source |
+| --- | --- |
+| 0 | Disabled |
+| 1–32 | Raw button number |
+| 33–36 | D-pad Up, Right, Down, Left |
+| 37–40, 41–44 | Left or right stick in the same direction order |
+| 45, 46 | Left or right trigger at 128 or more |
+| 47–50 | D-pad if active, otherwise left stick, in the same direction order |
+
+Factory button numbers for the eight actions from Fire through Start
+are `2 3 1 4 5 6 9 10` for PlayStation and Logitech D mode, `2 1 5 4 7 8 11 12` for USB
+8BitDo, `1 2 4 5 7 8 11 12` for Bluetooth Xbox, and `1 2 3 4 5 6 9 10`
+for Bluetooth Switch. Other layouts use 1 through 8.
+
+The firmware keeps up to 12 profiles across two alternating files,
+`/EvoSD System/pads0.cfg` and `pads1.cfg`. A new profile replaces the
+oldest saved entry when full. Bluetooth uses EvoSD's mapped events
+until a native profile is saved. Native Bluetooth profiles leave the
+browser and emulator Bluetooth settings unchanged. Saving a layout
+affects digital input. Raw snapshots always retain the original controls.
 
 ### Buffered mouse and keyboard input
 
@@ -155,15 +324,16 @@ if (evo_read_keyboard(api, &state)) {
   The raw HID usage stays unchanged. Command shortcuts and lock keys never
   generate repeated text.
 
-On config 1, attach the powered OTG adapter to J4. Plug a single HID device,
-a combined receiver or **one USB hub** into its data port. Connect the wired
-keyboard and mouse to separate hub ports. Firmware discovers them automatically
-and keeps polling active devices while another device connects. The SDK sees
-one USB keyboard state and one USB mouse state. Removing one device releases
-only the keys and buttons it alone held.
+On config 1, attach the powered OTG adapter to J4. Plug a supported USB
+device, a combined HID receiver or **one USB hub** into its data port.
+Connect the keyboard, mouse and gamepads to separate hub ports. Firmware
+keeps polling active devices while another device connects. The SDK sees
+one USB keyboard state, one USB mouse state and [two gamepads](#two-usb-and-bluetooth-gamepads).
+Removing one device releases only the keys and buttons it alone held.
 
 The host supports one full-speed hub with up to seven ports and four active
-HID interfaces total. A composite device can use up to three of those
+input interfaces total. Two pads, a keyboard and a mouse can run together if
+each uses a single input interface. A composite device can use up to three of those
 interfaces behind the hub, leaving a channel for a second device.
 Nested hubs and the config 2 USBHS0 port are unsupported. The driver accepts
 64-byte interrupt packets, 768-byte descriptors, keyboard arrays and NKRO
@@ -179,6 +349,29 @@ Play [MouseTest](../examples/MouseTest/README.md) to check aiming, wheel
 speed and quick clicks. [InputMonitor](../examples/InputMonitor/README.md)
 shows raw keyboard events and mouse totals. Both examples can pause for
 half a second between input reads while continuing to draw.
+
+### USB diagnostics
+
+On config 1, call `evo_usb_diagnostics(api, &snapshot)` with an aligned
+`EvoUsbDiagnostics_t` in writable app memory. It returns false when the
+`EVO_NATIVE_USB_DIAGNOSTICS` extension is unavailable. The call copies a
+snapshot immediately. Polling at 10 Hz lets the host read optional identity
+and string descriptors asynchronously when the control channel is idle.
+No keyboard, mouse or pad events are consumed by the diagnostic API.
+
+`snapshot.bus.device[0]` is the USB root device. Entries 1 through
+`snapshot.bus.ports` correspond to one hub's physical ports. Check
+`valid_id`, `status_valid` and `hub_valid` before interpreting optional data.
+`power_units` gives the USB 2.0 configuration maximum in 2 mA units and
+`power_good_units` gives the hub delay in 2 ms units. Port status uses
+USB hub wPortStatus flags. The direct 5 V sense is at the Evo connector.
+It cannot measure the splitter's downstream voltage or USB-C negotiations.
+
+Use the unsigned change in `snapshot.bus.sequence` to find new records.
+The newest record is at `(sequence - 1) % EVO_USB_EVENTS` for a nonempty
+history. Changes beyond 24 events overwrite old records. See
+[USB Detective](../examples/USBDetective/main.c) for the event fields,
+host stage labels and a longer application-side history.
 
 ### Pause and resume
 
@@ -482,7 +675,11 @@ extension such as `.sid`. Pass space for `count * stride` bytes. The callback
 returns the number of NUL-terminated names placed in fixed-size slots, or
 `-1` on error. Both count and stride are bounded by the corresponding
 `EVO_API_LIST_MAX_*` constants. Listings cover SD, TNFS, and FTP launch
-folders. Local SD-root apps retain the existing filesystem restriction.
+folders. With `EVO_NATIVE_SD_PATHS`, a filter may include an SD folder.
+For example, `"/Music/.sid"` lists matching filenames directly under
+`/Music`, and `"/.dat"` selects the SD root. Join the returned name to
+the same folder before opening it. The extension including its dot must
+fit in `EVO_API_LIST_EXT_CAP` with its NUL terminator.
 
 `file_open(path, mode)` uses FatFs `FA_*` mode flags (masked by `0x3f`):
 `FA_READ` (`0x01`), `FA_WRITE` (`0x02`), `FA_OPEN_EXISTING` (`0x00`),
@@ -493,8 +690,8 @@ OR `EVO_FILE_LAUNCH_STORAGE` (`0x40`) into the mode to explicitly select the
 app's actual launch directory instead of its SD save overlay. For a TNFS/FTP
 app this permits network reads/writes beside the `.evo`. For a local app it
 uses the normal local directory. The modifier is removed before passing the
-mode to FatFs or the remote backend. The same relative-path validation and
-app-directory/mount confinement apply. This option requires firmware with
+mode to FatFs or the remote backend. For a network launch, use this modifier
+only with relative package paths. Omit it to open an absolute SD path. This option requires firmware with
 launch-storage support. Older firmware rejects the mode rather than writing
 to a different destination.
 
@@ -505,18 +702,48 @@ the two NES checkpoint slots for local apps launched from a folder under
 places the file in the parent directory's `SAVES` folder and prefixes its
 name with the launch folder. Pass the slot name without path separators.
 
-Paths are relative to the directory containing the running `.evo`. Absolute
-paths, drive prefixes, empty components, `.` components, `..` traversal, and
-control characters are rejected. Parent directories are created only for a
-write mode that requests creation.
+### SD paths
 
-For an app launched from the root of a TNFS or FTP mount, package paths remain
-confined to that selected remote mount. For example, `DATA/START.EGA` resolves
-to that mount's `/DATA/START.EGA`. An app launched from the local SD-card root
-receives no file handles, protecting Evo configuration and update files stored
-there.
+With `EVO_NATIVE_SD_PATHS`, any native game can read and write files across
+the SD card, including games launched over TNFS or FTP. There is no per-game
+prompt. Run only trusted games. They can overwrite other games' saves,
+configuration and update files. Keep backups.
 
-By default, TNFS and FTP Evo Game packages are treated as read-only overlays. Every
+| Path | Destination |
+| --- | --- |
+| `save.dat` | Beside a local game, including a game at the SD root. Network games retain the save overlay below. |
+| `../Shared/map.dat` | A sibling folder of a local game |
+| `/Media/map.dat` | The SD card's Media folder from any native launch |
+| `/save.dat` | The SD root from any native launch |
+
+Check the native launch capability before relying on cross-folder paths.
+
+```c
+if (evo_api_is_compatible(api) &&
+    (api->flags & EVO_API_FLAG_LAUNCH_SETTINGS) &&
+    (api->launch_settings & EVO_NATIVE_SD_PATHS)) {
+    void *file = api->file_open("/Shared/map.dat", 0x01);
+    if (file) {
+        /* Read the data and check the returned byte count. */
+        api->file_close(file);
+    }
+}
+```
+
+Local SD paths accept `.` and `..` directory components within the volume.
+Use a leading slash for the SD root. Drive prefixes, attempts to go above
+root, empty components and control characters are rejected. Both the input
+and resolved SD path must fit in 255 bytes plus the terminator. Creation
+modes can create missing parent directories. Older firmware requires a
+game folder and relative paths below that folder.
+
+### Remote package paths
+
+Relative TNFS and FTP package paths stay inside the game's launch directory
+on the selected mount. They cannot contain parent or dot components.
+An explicit absolute SD path bypasses the save overlay.
+
+For ordinary relative paths, TNFS and FTP packages use an SD overlay. Every
 read first checks `/Evo Games/Remote Saves/<Game name>/<requested path>` on the SD card and
 then falls back to the game's remote launch directory. Every write goes
 only to that SD overlay unless `EVO_FILE_LAUNCH_STORAGE` was explicitly set.
@@ -820,7 +1047,6 @@ The [two-stage linker](../runtime/flash.ld) reserves the first 32 KiB for
 the launcher. Engine data, BSS and heap share the next 444 KiB, ending
 before the same protected vector region.
 
-File access is relative to the directory containing the `.evo`. Local SD-root
-apps intentionally receive no file handles so they cannot modify root
-configuration/update files. TNFS/FTP-root apps may access only the selected
-remote mount, allowing a self-contained app tree to run directly from a server.
+The MPU protects firmware memory. Native games on firmware advertising
+`EVO_NATIVE_SD_PATHS` can read and write any SD file, even when launched
+from a network server. See [SD paths](#sd-paths) before running downloaded games.
