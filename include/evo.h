@@ -12,6 +12,20 @@ bool game_frame(void);
 /* The checked firmware table. Use it directly for advanced features. */
 extern const EvoAPI_t *evo;
 
+/* On success the firmware replaces this app. Save state before calling. */
+static inline bool launch_evo(const char *path)
+{
+    return evo_api_has_launch_evo(evo) && evo->launch_evo(path);
+}
+static inline bool launch_evo_return(const char *path, const char *return_path)
+{
+    return evo_api_has_launch_evo(evo) && evo->launch_evo_return(path, return_path);
+}
+static inline bool launch_evo_and_return(const char *path)
+{
+    return launch_evo_return(path, "");
+}
+
 static inline bool evo_held(unsigned mask) {
     return (evo->input[0] & mask) != 0;
 }

@@ -100,6 +100,12 @@ specific to particular firmware launch contexts. An installed firmware build
 determines which extensions are available. See the [API reference](docs/API.md)
 for file access, video streams, audio, expansion I/O, LCD, networking and limits.
 
+## Native launchers
+
+[Launch and return](docs/LAUNCH.md) covers `api->launch_evo(path)` and
+`api->launch_evo_return(path, return_path)`. Save state before launching.
+The firmware starts a fresh instance when returning to the caller.
+
 ## PICO9918 direct I/O
 
 Include [evo_pico9918.h](include/evo_pico9918.h) and pass your entry

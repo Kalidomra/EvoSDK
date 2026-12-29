@@ -772,8 +772,16 @@ cycle counter for short, precise intervals. It wraps about every 8.95 seconds. C
 intervals and never access Cortex-M debug/system registers directly.
 
 `exit_app()` terminates the unprivileged application cleanly through the sandbox
-and returns to the EvoSD browser (`EVO_APP_RESULT_OK`), muting audio and closing
-open files.
+with `EVO_APP_RESULT_OK`, muting audio and closing open files. A normal exit
+relaunches a requested return app once or opens the EvoSD browser.
+
+### Launch another native app
+
+Check `evo_api_has_launch_evo(api)` before reading the optional callbacks.
+`api->launch_evo(path)` selects the browser on exit. Use
+`api->launch_evo_return(path, "")` to relaunch the caller or supply a
+second absolute .evo path. Success replaces the caller immediately.
+See [launch and return](LAUNCH.md) for validation, lifecycle and examples.
 
 `vdp_nmi_sync()` waits on the virtual VDP NMI clock. Normal frame publication
 should use `commit_frame()`.

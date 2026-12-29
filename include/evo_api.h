@@ -64,6 +64,7 @@ enum { EVO_IGM_MAIN, EVO_IGM_SAVE, EVO_IGM_LOAD, EVO_IGM_CONTROLS,
 #define EVO_NATIVE_GAMEPAD (1u << 9)
 #define EVO_NATIVE_GAMEPAD_MAP (1u << 10)
 #define EVO_NATIVE_USB_DIAGNOSTICS (1u << 11)
+#define EVO_NATIVE_LAUNCH_EVO (1u << 13) /* Local SD native app handoff */
 #define EVO_NATIVE_SD_PATHS (1u << 12) /* Native SD absolute and parent paths */
 enum { EVO_FN_COMMAND, EVO_FN_READ, EVO_FN_STATUS, EVO_FN_PEEK, EVO_FN_RESET,
        EVO_FN_TIME, EVO_FN_ADAPTER };
@@ -675,6 +676,10 @@ typedef struct {
     bool (*read_gamepad)(uint8_t player, EvoGamepad_t *out);
     bool (*gamepad_map)(uint8_t player, uint8_t op, EvoGamepadMap_t *map);
     bool (*usb_diagnostics)(EvoUsbDiagnostics_t *out);
+    /* EVO_NATIVE_LAUNCH_EVO. Success exits immediately. Failure returns false.
+     * NULL returns to the browser, "" relaunches the current SD app. */
+    bool (*launch_evo)(const char *path);
+    bool (*launch_evo_return)(const char *path, const char *return_path);
 } EvoAPI_t;
 
 /* Controller and Bluetooth polling never require this call. The opt-in
@@ -767,6 +772,13 @@ static inline bool evo_read_mouse(const EvoAPI_t *api, EvoMouse_t *out)
 static inline bool evo_read_key_event(const EvoAPI_t *api, EvoKeyEvent_t *out)
 {
     return out && evo_has_hid(api) && api->read_key_event(out);
+}
+
+static inline bool evo_api_has_launch_evo(const EvoAPI_t *api)
+{
+    return evo_api_is_compatible(api) && (api->flags & EVO_API_FLAG_LAUNCH_SETTINGS) &&
+           (api->launch_settings & EVO_NATIVE_LAUNCH_EVO) &&
+           api->launch_evo && api->launch_evo_return;
 }
 
 static inline bool evo_api_has_ai_chat(const EvoAPI_t *api)

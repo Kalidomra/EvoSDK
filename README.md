@@ -11,6 +11,12 @@ no signing key, firmware build or Z80 code.
 
 [First game](docs/GUIDE.md) · [API reference](docs/API.md) · [Test checklist](docs/TESTING.md) · [License](LICENSE)
 
+## Build a launcher
+
+Use [launch and return](docs/LAUNCH.md) to start a local SD game and
+choose whether a normal exit reopens your launcher or the EvoSD browser.
+Try [LaunchTest](examples/LaunchTest/main.c) with [LaunchChild](examples/LaunchChild/main.c).
+
 ## SD card access
 
 On firmware with [SD-wide file access](docs/API.md#sd-paths), every native
@@ -81,6 +87,8 @@ You can also rebuild the examples from the included source.
 
 | Example | How to play | What to look at in the code |
 | --- | --- | --- |
+| [LaunchTest](examples/LaunchTest/main.c) | Select a return option with Up or Down and press Fire. | Native launch requests and missing files |
+| [LaunchChild](examples/LaunchChild/main.c) | Arm returns normally. Fire calls exit_app. | A game that works unchanged with either return destination |
 | [HelloEvo](examples/HelloEvo/main.c) | Move left or right. Press Fire to play a note. | Held input, button presses, text and a counter |
 | [Star Catch](examples/StarCatch/main.c) | Press Fire. Move the net to catch falling stars. Three misses end the round. | Pixel art, collision, difficulty and `best.dat` |
 | [Glow Grid](examples/GlowGrid/main.c) | Tap directions to choose a bulb. Fire toggles it and its neighbors. Turn them all off. | Six puzzles, bit masks and sprite priority |
@@ -178,7 +186,7 @@ text and sprites. A second panel appears when the game draws on the LCD.
 The footer flashes for sound. See [preview limits](docs/TESTING.md)
 before using advanced firmware calls.
 
-## Build all eleven examples
+## Build all thirteen examples
 
 ```sh
 python evo.py build all

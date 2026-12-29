@@ -9,7 +9,7 @@ import sys
 from native import ROOT, VERSION, compile_image, compile_native, configure, tool
 
 EXAMPLES = ("HelloEvo", "StarCatch", "GlowGrid", "LCDMeter", "LCDCanvas", "FujiNet", "FlashDemo",
-            "InputMonitor", "MouseTest", "GamepadTest", "USBDetective")
+            "InputMonitor", "MouseTest", "GamepadTest", "USBDetective", "LaunchTest", "LaunchChild")
 NATIVE_EXAMPLES = ("Sonic",)
 COMMON = ["-std=c11", "-Wall", "-Wextra", ROOT / "runtime/evo.c"]
 

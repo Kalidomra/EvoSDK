@@ -574,6 +574,14 @@ def check_lcd():
 def run():
     if not __debug__:
         raise ValueError("Run the tests without Python optimization.")
+    launcher = Game("LaunchTest")
+    assert launcher.step() and "API UNAVAILABLE" in launcher.row(15)
+    assert launcher.step(4) and ">" in launcher.row(8)
+    assert launcher.step(64) and not launcher.step(arm=True)
+    child = Game("LaunchChild")
+    assert child.step(64) and child.step() and "000002" in child.row(8)
+    assert not child.step(arm=True)
+    print("LaunchTest fallback and LaunchChild button release and exit passed")
     flash = Game("FlashDemo")
     assert flash.step() and "DESKTOP PREVIEW" in flash.row(3)
     assert next(flash.sprites())[0] == 120 and "0001" in flash.row(15)

@@ -12,7 +12,7 @@ FILES = (
     "runtime/bootstrap.ld", "runtime/bootstrap.c", "tools/flash.py",
     "examples/FlashDemo/flash.json", "docs/FLASH.md",
     "LICENSE", "native.py", "starter.c", "docs/API.md", "NATIVE.md",
-    "include/evo_pico9918.h", "docs/PICO9918.md", "docs/CHANGES.md", "PicoTest.c", "tools/test_pico9918.c",
+    "include/evo_pico9918.h", "docs/PICO9918.md", "docs/CHANGES.md", "docs/LAUNCH.md", "PicoTest.c", "tools/test_pico9918.c",
     "include/evo_api.h", "include/evo_esp.h", "include/evo_lcd.h", "runtime/evo.ld",
     ".gitattributes", ".gitignore", ".vscode/tasks.json", "Build Examples.bat", "Create Project.bat",
     "README.md", "AGENTS.md", "evo.py", "docs/GUIDE.md",

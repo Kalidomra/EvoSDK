@@ -2,6 +2,12 @@
 
 [Overview](../README.md) | [API reference](API.md) | [Testing](TESTING.md)
 
+## Native launcher support
+
+[LaunchTest and LaunchChild](LAUNCH.md) show how to launch an SD game
+and choose the EvoSD browser, current launcher or a named return app.
+Check `EVO_NATIVE_LAUNCH_EVO` on the installed firmware.
+
 ## Native SD file access
 
 Firmware with `EVO_NATIVE_SD_PATHS` allows any native game to read and write

@@ -86,7 +86,7 @@ to the browser. Repeat with **launch** and confirm that no build is needed.
 | --- | --- |
 | `python evo.py doctor` | Prints the path and version of Arm GCC and objcopy |
 | `python native.py build/Starter.evo -- -std=c11 -Os starter.c` | Builds a standalone raw API application with its own entry point |
-| `python evo.py build all` | Builds eleven examples including USB Detective and the FlashDemo launcher and EVX engine |
+| `python evo.py build all` | Builds thirteen examples including USB Detective and the FlashDemo launcher and EVX engine |
 | `python evo.py preview MouseTest` | Move the crosshair, click targets and right-click to test 500 ms reads |
 | `python evo.py preview InputMonitor` | Shows simulated USB mouse and keyboard events from the preview window |
 | `python evo.py preview GamepadTest` | Tab selects a player, T selects USB or Bluetooth, P cycles pad types and C toggles connection. F1/F2 edit controls, F3 shows checks and F4/F5 switch displayed transports. |
@@ -161,6 +161,9 @@ Test on each intended host and record the firmware version and host type.
 12. On config 1, run [USB Detective](../examples/USBDetective/README.md).
     Wait for the first saved report, reconnect the keyboard and press Fire.
     Check that the second report has a different filename.
+
+13. Run the [LaunchTest and LaunchChild checklist](LAUNCH.md#console-test)
+    for normal return, explicit exit, browser selection and a missing target.
 
 ## Common problems
 
