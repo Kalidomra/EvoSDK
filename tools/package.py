@@ -10,7 +10,8 @@ from tools.flash import bundle
 FILES = (
     "include/evo_flash.h", "runtime/flash.ld", "runtime/flash_entry.c",
     "runtime/bootstrap.ld", "runtime/bootstrap.c", "tools/flash.py",
-    "examples/FlashDemo/flash.json", "docs/FLASH.md",
+    "examples/FlashDemo/flash.json", "docs/FLASH.md", "docs/EMULATORS.md",
+    "examples/RomLaunch/Emulator.cfg",
     "LICENSE", "native.py", "starter.c", "docs/API.md", "NATIVE.md",
     "include/evo_pico9918.h", "docs/PICO9918.md", "docs/CHANGES.md", "docs/LAUNCH.md", "PicoTest.c", "tools/test_pico9918.c",
     "include/evo_api.h", "include/evo_esp.h", "include/evo_lcd.h", "runtime/evo.ld",
@@ -60,8 +61,14 @@ def main():
         if name.endswith(".bat"):
             data = data.replace("\n", "\r\n")
         entries[name] = data.encode("utf-8")
-    games = {f"SD/Evo Games/{name}/{file.name}": file.read_bytes()
-             for name in EXAMPLES for file in bundle(build(name))}
+    games = {}
+    for name in EXAMPLES:
+        dest = f"SD/Evo Games/{name}"
+        if name == "RomLaunch":
+            dest = "SD/Evo Emulators/RomLaunch/System"
+            games[f"{dest}/Emulator.cfg"] = entries["examples/RomLaunch/Emulator.cfg"]
+        for file in bundle(build(name)):
+            games[f"{dest}/{file.name}"] = file.read_bytes()
     games["SD/Evo Games/PicoTest/PicoTest.evo"] = (ROOT / "build/PicoTest.evo").read_bytes()
     out = ROOT / "dist"
     out.mkdir(exist_ok=True)

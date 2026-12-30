@@ -571,9 +571,38 @@ def check_lcd():
     print("LCDCanvas passed full frame, blit, pixel, controls and fallback modes")
 
 
+def check_rom_launch():
+    def result(game, mode, label):
+        assert mode in game.row(2) and label in game.row(5)
+        assert "0000000004" in game.row(8) and "042" in game.row(10)
+        assert not game.step(arm=True)
+
+    for launch, mode in [(None, "BROWSER FILE"), ("ram", "PRELOADED ROM")]:
+        game = Game("RomLaunch", launch=launch)
+        assert game.step()
+        result(game, mode, "Games/Test.rom")
+
+    game = Game("RomLaunch", launch="direct")
+    assert game.step(64) and "ROM PICKER" in game.row(2)  # Ignore launch Fire.
+    assert game.step() and "Games" in game.row(8)
+    assert game.step(64) and game.step() and "Test.rom" in game.row(8)
+    assert game.step(8) and game.step() and "Games" in game.row(8)
+    assert game.step(2) and game.step() and "Root.bin" in game.row(8)
+    assert game.step(2) and game.step() and "END" in game.row(8)
+    assert game.step(2) and game.step() and "Games" in game.row(8)
+    assert game.step(64) and game.step() and game.step(64)
+    result(game, "PICKED FILE", "Games/Test.rom")
+
+    root = Game("RomLaunch", lcd="off", launch="direct")
+    assert root.step() and root.step(2) and root.step() and root.step(64)
+    result(root, "PICKED FILE", "Root.bin")
+    print("RomLaunch passed file, preloaded ROM with filename, direct picker, root and nested paths")
+
+
 def run():
     if not __debug__:
         raise ValueError("Run the tests without Python optimization.")
+    check_rom_launch()
     launcher = Game("LaunchTest")
     assert launcher.step() and "API UNAVAILABLE" in launcher.row(15)
     assert launcher.step(4) and ">" in launcher.row(8)

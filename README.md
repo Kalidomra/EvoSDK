@@ -9,7 +9,7 @@ no signing key, firmware build or Z80 code.
 
 **Development build · Evo API v2 · MIT**
 
-[First game](docs/GUIDE.md) · [API reference](docs/API.md) · [Test checklist](docs/TESTING.md) · [License](LICENSE)
+[First game](docs/GUIDE.md) · [API reference](docs/API.md) · [Changelog](docs/CHANGES.md) · [Test checklist](docs/TESTING.md) · [License](LICENSE)
 
 ## Build a launcher
 
@@ -17,7 +17,26 @@ Use [launch and return](docs/LAUNCH.md) to start a local SD game and
 choose whether a normal exit reopens your launcher or the EvoSD browser.
 Try [LaunchTest](examples/LaunchTest/main.c) with [LaunchChild](examples/LaunchChild/main.c).
 
+## Build a ROM-driven emulator
+
+Follow [Evo emulator folders and Emulator.cfg](docs/EMULATORS.md) to put
+your `.evo` and descriptor under `/Evo Emulators/<platform>/System/`.
+Select a ROM outside `System` to pass its filename or preloaded bytes.
+Open the same `.evo` directly to choose a ROM in the app. The
+[RomLaunch example](examples/RomLaunch/main.c) shows
+[how the launch flags distinguish these cases](docs/EMULATORS.md#how-the-app-detects-a-rom).
+
+```sh
+python evo.py preview RomLaunch --launch file
+python evo.py preview RomLaunch --launch ram
+python evo.py preview RomLaunch --launch direct
+```
+
 ## SD card access
+
+Use [directory browsing](docs/API.md#directory-browsing) to stream every
+file and subfolder on the SD card. On the cartridge, the RomLaunch picker
+and directory calls require firmware with the new directory API.
 
 On firmware with [SD-wide file access](docs/API.md#sd-paths), every native
 game can read and overwrite files anywhere on the SD card without a prompt.
@@ -81,7 +100,7 @@ The driver links only the application and its selected toolchain libraries.
 ## Play the examples
 
 `EvoSDK.zip` includes a ready-to-copy `SD` folder. Merge its `Evo Games`
-folder into the root of the SD card. Keep each game in its own folder.
+and `Evo Emulators` folders into the root of the card. Keep each game in its own folder.
 Select the `.evo` file in the EvoSD browser on firmware with Evo API v2.
 You can also rebuild the examples from the included source.
 
@@ -89,6 +108,7 @@ You can also rebuild the examples from the included source.
 | --- | --- | --- |
 | [LaunchTest](examples/LaunchTest/main.c) | Select a return option with Up or Down and press Fire. | Native launch requests and missing files |
 | [LaunchChild](examples/LaunchChild/main.c) | Arm returns normally. Fire calls exit_app. | A game that works unchanged with either return destination |
+| [RomLaunch](examples/RomLaunch/main.c) | Select a ROM or open the app directly. Right advances, Fire opens, Left goes up. | [Launch flags, RAM, file reads and directory browsing](docs/EMULATORS.md) |
 | [HelloEvo](examples/HelloEvo/main.c) | Move left or right. Press Fire to play a note. | Held input, button presses, text and a counter |
 | [Star Catch](examples/StarCatch/main.c) | Press Fire. Move the net to catch falling stars. Three misses end the round. | Pixel art, collision, difficulty and `best.dat` |
 | [Glow Grid](examples/GlowGrid/main.c) | Tap directions to choose a bulb. Fire toggles it and its neighbors. Turn them all off. | Six puzzles, bit masks and sprite priority |
@@ -186,7 +206,7 @@ text and sprites. A second panel appears when the game draws on the LCD.
 The footer flashes for sound. See [preview limits](docs/TESTING.md)
 before using advanced firmware calls.
 
-## Build all thirteen examples
+## Build all fourteen examples
 
 ```sh
 python evo.py build all

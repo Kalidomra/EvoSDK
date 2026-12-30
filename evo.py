@@ -9,7 +9,8 @@ import sys
 from native import ROOT, VERSION, compile_image, compile_native, configure, tool
 
 EXAMPLES = ("HelloEvo", "StarCatch", "GlowGrid", "LCDMeter", "LCDCanvas", "FujiNet", "FlashDemo",
-            "InputMonitor", "MouseTest", "GamepadTest", "USBDetective", "LaunchTest", "LaunchChild")
+            "InputMonitor", "MouseTest", "GamepadTest", "USBDetective", "LaunchTest", "LaunchChild",
+            "RomLaunch")
 NATIVE_EXAMPLES = ("Sonic",)
 COMMON = ["-std=c11", "-Wall", "-Wextra", ROOT / "runtime/evo.c"]
 
@@ -71,6 +72,8 @@ def main():
     preview_cmd.add_argument("name")
     preview_cmd.add_argument("--lcd", choices=("on", "basic", "off"), default="on",
                              help="simulate full LCD support, no stripe extension, or no LCD")
+    preview_cmd.add_argument("--launch", choices=("file", "ram", "direct"),
+                             help="simulate a selected filename, a preloaded ROM, or a standalone .evo")
     args = parser.parse_args()
     if args.command == "doctor":
         for name in ("gcc", "objcopy"):
@@ -106,7 +109,7 @@ def main():
     else:
         from tools import preview
         if args.command == "preview":
-            preview.play(args.name, args.lcd)
+            preview.play(args.name, args.lcd, args.launch)
         else:
             from tools import checks
             checks.run()

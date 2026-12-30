@@ -34,7 +34,7 @@ PALETTE = ("#101526", "#000000", "#30c36b", "#72dc82", "#5666ec", "#7b8bff",
 
 
 class Game:
-    def __init__(self, name, lcd="on"):
+    def __init__(self, name, lcd="on", launch=None):
         files = sources(name)
         compiler = os.getenv("EVO_HOST_CC") or shutil.which("cc") or shutil.which("gcc")
         if not compiler:
@@ -42,6 +42,10 @@ class Game:
         folder = ROOT / "build" / name
         folder.mkdir(parents=True, exist_ok=True)
         suffix = {"on": "", "basic": "-basic", "off": "-off"}[lcd]
+        if launch is None and name == "RomLaunch":
+            launch = "file"
+        if launch is not None:
+            suffix += "-" + launch
         target = folder / ("preview" + suffix + (".dll" if os.name == "nt" else ".so"))
         flags = ["-dynamiclib" if sys.platform == "darwin" else "-shared"]
         if os.name != "nt":
@@ -51,7 +55,7 @@ class Game:
         self.lib = ctypes.CDLL(str(target))
         self.lib.video.restype = ctypes.c_void_p
         self.lib.start_game.restype = None
-        self.lib.start_game.argtypes = [ctypes.c_int, ctypes.c_int]
+        self.lib.start_game.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
         self.lib.take_lcd_frame.restype = ctypes.c_void_p
         self.lib.post_key.restype = self.lib.post_mouse.restype = None
         self.lib.set_mouse_connected.restype = self.lib.set_keyboard_api.restype = None
@@ -62,7 +66,8 @@ class Game:
         self.buttons = 0
         self.wheel_remainder = 0
         self.position = None
-        self.lib.start_game(lcd != "off", lcd != "basic")
+        mode = {None: 0, "file": 1, "ram": 2, "direct": 3}[launch]
+        self.lib.start_game(lcd != "off", lcd != "basic", mode)
         self.ram = (ctypes.c_ubyte * 16384).from_address(self.lib.video())
         self.pad_player = 0 if name == "GamepadTest" else None
         if self.pad_player is not None:
@@ -212,11 +217,11 @@ class Game:
                         yield x + col, y + row, PALETTE[color]
 
 
-def play(name, lcd="on"):
+def play(name, lcd="on", launch=None):
     import tkinter as tk
     from tkinter import font
 
-    game = Game(name, lcd)
+    game = Game(name, lcd, launch)
     window = tk.Tk()
     window.title(f"Evo SDK    /    {name}")
     window.resizable(False, False)

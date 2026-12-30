@@ -663,6 +663,63 @@ and each state is `{psg_byte_count, raw SN76489 bytes...}`. `evo_api.h` provides
 firmware guarantees a final PSG mute while the safe app transport is still
 active whenever an app returns.
 
+## Directory browsing
+
+Native apps and descriptor-based emulators can enumerate the local SD card
+from `/`. These three calls require firmware with the directory API.
+There is one cursor per app. Opening another directory requires closing
+the current one first. The firmware closes it automatically on app exit.
+
+| Call | Result |
+| --- | --- |
+| `api->dir_open("/Games")` | True on success. Use an absolute SD path of up to 1,023 bytes plus NUL. |
+| `api->dir_read(&entry)` | `EVO_DIR_ENTRY` (1), `EVO_DIR_END` (0), or `EVO_DIR_ERROR` (-1). Only use the entry on 1. |
+| `api->dir_close()` | True if the open directory closed successfully. Close after end, error or early exit. |
+
+`EvoDirEntry_t` contains `name[256]` (NUL-terminated basename), `size`
+(unsigned 32-bit byte count, zero for directories) and `is_dir` (1 or 0).
+Use `is_dir` to distinguish folders from empty files. FatFs returns names
+in its configured OEM encoding and may supply a short FAT alias. Keep the
+returned bytes when building a child path. The root already ends in `/`.
+
+```c
+bool list_sd(const EvoAPI_t *api, const char *path,
+             void (*visit)(const EvoDirEntry_t *)) {
+    EvoDirEntry_t entry;
+    if (!api->dir_open(path)) return false;
+    int32_t result;
+    while ((result = api->dir_read(&entry)) == EVO_DIR_ENTRY) {
+        visit(&entry); /* Copy any names you want to keep. */
+    }
+    return api->dir_close() && result == EVO_DIR_END;
+}
+```
+
+Entries arrive in SD directory order, one per call, with no extension
+filter or 256-entry cap. For a paged browser, pause reading between pages
+and resume from the same cursor. Close before entering a subfolder.
+The earlier `file_list_launch` call still has its own filter and limits.
+File operations keep their existing path lengths and access rules.
+
+## Launch an emulator from a ROM
+
+The same `.evo` can start with a browser-selected ROM or open its own
+picker. Read `api->flags` in this order, as shown in
+[RomLaunch](../examples/RomLaunch/main.c).
+
+1. `api->flags & EVO_API_FLAG_LAUNCH_ROM` means the ROM is in RAM. Use
+   `api->launch_rom` and `api->launch_rom_size`. The media flag can also
+   be set, so give the bytes priority over the filename.
+2. Otherwise, `api->flags & EVO_API_FLAG_LAUNCH_MEDIA` means the browser
+   supplied a path. Use `api->file_open(api->launch_media, 0x01)`. A ROM
+   at the platform root gives `Test.rom`. A nested ROM gives `Games/Test.rom`.
+3. With neither flag there is no selected ROM. A standalone launch can use
+   the [directory API](#directory-browsing) to offer a picker. A platform
+   with Power On enabled can instead boot without media.
+
+See [both launch methods](EMULATORS.md#how-the-app-detects-a-rom) for
+SD layout, `Emulator.cfg` values, C code and desktop preview commands.
+
 ## Files
 
 The API supports up to `EVO_API_MAX_FILES` (16) logical handles through

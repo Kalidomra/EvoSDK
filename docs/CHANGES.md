@@ -2,6 +2,23 @@
 
 [Overview](../README.md) | [API reference](API.md) | [Testing](TESTING.md)
 
+## 2026-12-30 · SD browsing and emulator launch
+
+- **SD browsing.** [`dir_open`, `dir_read` and `dir_close`](API.md#directory-browsing)
+  return one filename, byte size and directory flag at a time. Apps can browse
+  from the SD root without an extension filter or a 256-entry limit.
+- **ROM launch.** [RomLaunch](../examples/RomLaunch/main.c) demonstrates one
+  `.evo` that accepts a browser-selected ROM or opens its own picker. It uses
+  preloaded bytes first when the browser supplies both a filename and data.
+- **Installation.** The [emulator guide](EMULATORS.md) explains the `System`
+  folder, `Emulator.cfg`, and ROMs at the platform root or in subfolders.
+  Choose flag `0` to open a file by name or `4` to preload up to 64 KiB.
+- **Desktop preview.** Try `python evo.py preview RomLaunch --launch file`.
+  Replace `file` with `ram` or `direct` to test the other paths.
+
+The on-device picker and directory calls require firmware with the new
+directory API. Updating the SDK alone leaves the cartridge firmware unchanged.
+
 ## Native launcher support
 
 [LaunchTest and LaunchChild](LAUNCH.md) show how to launch an SD game

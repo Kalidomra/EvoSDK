@@ -379,6 +379,58 @@ static uint32_t read_score(void *file, void *dst, uint32_t size) {
     return size;
 }
 
+/* Deterministic SD fixture. No access to the host filesystem. */
+static const uint8_t demo_rom[] = {42, 0, 1, 2};
+static uint32_t demo_offset;
+static int demo_folder;
+static unsigned demo_index;
+static const char *const folders[] = {
+    "/", "/Evo Emulators", "/Evo Emulators/RomLaunch", "/Evo Emulators/RomLaunch/Games"
+};
+
+static bool dir_open(const char *path) {
+    if (!path || demo_folder) return false;
+    for (unsigned i = 0; i < sizeof folders / sizeof *folders; ++i) {
+        if (!strcmp(path, folders[i])) {
+            demo_folder = (int)i + 1;
+            demo_index = 0;
+            return true;
+        }
+    }
+    return false;
+}
+static int32_t dir_read(EvoDirEntry_t *entry) {
+    static const char *const names[] = {"Evo Emulators", "RomLaunch", "Games", "Test.rom"};
+    if (!demo_folder || !entry) return EVO_DIR_ERROR;
+    if (demo_index >= (demo_folder == 3 ? 2u : 1u)) return EVO_DIR_END;
+    strcpy(entry->name, demo_index ? "Root.bin" : names[demo_folder - 1]);
+    entry->is_dir = demo_folder != 4 && demo_index == 0;
+    entry->size = entry->is_dir ? 0 : sizeof demo_rom;
+    ++demo_index;
+    return EVO_DIR_ENTRY;
+}
+static bool dir_close(void) {
+    bool open = demo_folder != 0;
+    demo_folder = 0;
+    return open;
+}
+static void *open_demo(const char *name, uint8_t mode) {
+    static const char prefix[] = "/Evo Emulators/RomLaunch/";
+    if (!strncmp(name, prefix, sizeof prefix - 1)) name += sizeof prefix - 1;
+    if (mode != 1 || (strcmp(name, "Games/Test.rom") && strcmp(name, "Root.bin"))) return NULL;
+    demo_offset = 0;
+    return &demo_offset;
+}
+static uint32_t read_demo(void *file, void *dst, uint32_t n) {
+    if (file != &demo_offset) return 0;
+    if (n > sizeof demo_rom - demo_offset) n = sizeof demo_rom - demo_offset;
+    memcpy(dst, demo_rom + demo_offset, n);
+    demo_offset += n;
+    return n;
+}
+static uint32_t size_demo(void *file) { return file == &demo_offset ? sizeof demo_rom : 0; }
+static bool close_demo(void *file) { return file == &demo_offset; }
+
 static EvoAPI_t api = {
     .magic = EVO_API_MAGIC, .version = EVO_API_VERSION, .struct_size = EVO_API_V2_BASE_SIZE,
     .launch_settings = EVO_NATIVE_HID | EVO_NATIVE_KEYBOARD | EVO_NATIVE_GAMEPAD | EVO_NATIVE_GAMEPAD_MAP,
@@ -392,7 +444,8 @@ static EvoAPI_t api = {
     .lcd_is_enabled = lcd_enabled, .lcd_fill_screen = lcd_fill,
     .lcd_fill_rect = lcd_rect, .lcd_draw_string = lcd_text,
     .file_open = open_score, .file_read = read_score,
-    .file_write = write_score, .file_close = close_score
+    .file_write = write_score, .file_close = close_score,
+    .dir_open = dir_open, .dir_read = dir_read, .dir_close = dir_close
 };
 
 /* Simulate firmware that only offers the older raw snapshot. */
@@ -408,11 +461,30 @@ EXPORT void set_gamepad_api(int enabled) {
     api.read_gamepad = enabled ? read_gamepad : NULL;
 }
 
-EXPORT void start_game(int enabled, int stripes) {
+EXPORT void start_game(int enabled, int stripes, int rom_launch) {
     assert(evo_api_is_compatible(&api));
     lcd_on = enabled != 0;
     api.flags = EVO_API_FLAG_LAUNCH_SETTINGS | EVO_API_FLAG_RAW_KEYBOARD |
                 (stripes ? EVO_API_FLAG_LCD_STRIPE : 0);
+    demo_folder = 0;
+    if (rom_launch == 1 || rom_launch == 2) {
+        api.flags |= EVO_API_FLAG_LAUNCH_MEDIA;
+        api.launch_settings = (365u << 16) | EVO_PACK_MEDIA;
+        api.launch_media = "Games/Test.rom";
+        if (rom_launch == 2) {
+            api.flags |= EVO_API_FLAG_LAUNCH_ROM;
+            api.launch_rom = demo_rom;
+            api.launch_rom_size = sizeof demo_rom;
+        }
+    } else if (rom_launch == 3) {
+        api.launch_settings |= EVO_NATIVE_SD_PATHS;
+    }
+    if (rom_launch) {
+        api.file_open = open_demo;
+        api.file_read = read_demo;
+        api.file_close = close_demo;
+        api.file_size = size_demo;
+    }
     keyboard = (EvoKeyboard_t){.locks = EVO_LOCK_NUM};
     memset(pads, 0, sizeof pads);
     mouse_buttons = 0;

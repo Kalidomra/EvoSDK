@@ -1,5 +1,8 @@
 # Evo SDK · Direct I/O
 
+Building an emulator? See [Evo emulator folders and Emulator.cfg](docs/EMULATORS.md)
+for the SD layout and how to receive a browser-selected ROM.
+
 Build an unsigned `.evo` application with your own main loop, renderer,
 sound engine and dependencies. The firmware passes a pointer to the
 [Evo API v2 table](include/evo_api.h) when it starts your code. You choose

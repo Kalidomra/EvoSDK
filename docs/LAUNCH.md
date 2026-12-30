@@ -1,5 +1,8 @@
 # Launch another Evo app
 
+For starting an emulator by selecting a ROM, see
+[Evo emulator folders and Emulator.cfg](EMULATORS.md).
+
 Native launchers such as HamsterOS can start another local SD game without
 opening the browser. Install firmware advertising `EVO_NATIVE_LAUNCH_EVO`.
 Start the launcher from an ordinary SD file. The service is unavailable

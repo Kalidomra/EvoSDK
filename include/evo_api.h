@@ -52,6 +52,11 @@ enum { EVO_IGM_MAIN, EVO_IGM_SAVE, EVO_IGM_LOAD, EVO_IGM_CONTROLS,
 /* Native apps with IGM_DRAW can claim MENU taps by passing their title as
  * status on this page. Other arguments are zero. No screen is drawn. */
 #define EVO_IGM_REGISTER_NATIVE 0x100u
+/* Descriptor-based emulator launch. See docs/EMULATORS.md. */
+#define EVO_PACK_ACTION(settings) ((settings) & 3u)
+#define EVO_PACK_PLATFORM(settings) (((settings) >> 16) & 4095u)
+enum { EVO_PACK_MEDIA=1, EVO_PACK_CONFIGURE=2, EVO_PACK_POWER_ON=3 };
+
 /* Native launch_settings capability for the shared menu without state slots. */
 #define EVO_NATIVE_IGM_BASIC 1u
 #define EVO_NATIVE_ESP_MODULE (1u << 2)
@@ -66,6 +71,15 @@ enum { EVO_IGM_MAIN, EVO_IGM_SAVE, EVO_IGM_LOAD, EVO_IGM_CONTROLS,
 #define EVO_NATIVE_USB_DIAGNOSTICS (1u << 11)
 #define EVO_NATIVE_LAUNCH_EVO (1u << 13) /* Local SD native app handoff */
 #define EVO_NATIVE_SD_PATHS (1u << 12) /* Native SD absolute and parent paths */
+
+#define EVO_DIR_PATH_CAP 1024u /* Absolute SD path including NUL */
+#define EVO_DIR_NAME_CAP 256u
+typedef struct {
+    char name[EVO_DIR_NAME_CAP]; /* NUL-terminated basename */
+    uint32_t size;             /* Bytes, zero for directories */
+    uint32_t is_dir;           /* 1 for directories, 0 for files */
+} EvoDirEntry_t;
+enum { EVO_DIR_ERROR = -1, EVO_DIR_END = 0, EVO_DIR_ENTRY = 1 };
 enum { EVO_FN_COMMAND, EVO_FN_READ, EVO_FN_STATUS, EVO_FN_PEEK, EVO_FN_RESET,
        EVO_FN_TIME, EVO_FN_ADAPTER };
 typedef struct { uint8_t century, year, month, day, hour, minute, second; } EvoFnTime;
@@ -618,8 +632,9 @@ typedef struct {
      * The first Pico9918 control byte is buffered until its second byte. */
     int32_t  (*port_in)(uint8_t port);
     bool     (*port_out)(uint8_t port, uint8_t value);
-    /* If advertised, the browser-selected file relative to the package's
-     * storage directory. The firmware publishes a copy in shared app RAM. */
+    /* EVO_API_FLAG_LAUNCH_MEDIA supplies the file relative to the platform
+     * root. Check EVO_API_FLAG_LAUNCH_ROM first because both can be set.
+     * Neither flag means no selected media. See docs/EMULATORS.md. */
     const char *launch_media;
     /* Render the firmware's native IGM for a cooperating emulator.
      * Add EVO_IGM_BEGIN to the first page draw after entering the menu. */
@@ -628,7 +643,7 @@ typedef struct {
     /* DEV_TOOLS receives MSX snapshots or fixed NABU events in firmware RAM.
      * Firmware writes the summary only after the sandbox exits. */
     bool     (*publish_timing)(const char *data, uint32_t size);
-    /* Decoded cartridge bytes for the selected system app. */
+    /* EVO_API_FLAG_LAUNCH_ROM supplies the bytes and size directly in RAM. */
     const uint8_t *launch_rom;
     uint32_t launch_rom_size;
     /* Copy a raw HID key bitmap and modifier byte into app memory. */
@@ -680,6 +695,10 @@ typedef struct {
      * NULL returns to the browser, "" relaunches the current SD app. */
     bool (*launch_evo)(const char *path);
     bool (*launch_evo_return)(const char *path, const char *return_path);
+    /* One live SD cursor per app. Open "/" for the root. Read until END. */
+    bool (*dir_open)(const char *path);
+    int32_t (*dir_read)(EvoDirEntry_t *entry);
+    bool (*dir_close)(void);
 } EvoAPI_t;
 
 /* Controller and Bluetooth polling never require this call. The opt-in
